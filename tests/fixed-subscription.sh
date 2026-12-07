@@ -38,6 +38,8 @@ cfg() { printf '%s/config.json' "$test_dir"; }
 set_node_aliases() { aliases=("${kinds[@]}"); }
 refresh_five_aliases() { :; }
 show_qr() { print_link "$1"; }
+# 此測試僅檢查目錄交換；真實轉換與客戶端解析在 Caddy 測試執行。
+render_mihomo() { printf 'proxies: []\n'; }
 auth_required() { [[ $1 == node.example && $2 == /profiles/five/* ]]; }
 caddy_port_available() { [[ $1 == 8443 ]]; }
 ss() { printf '%s\n' 'LISTEN 0 4096 *:8443 *:* users:(("caddy",pid=1,fd=2))'; }

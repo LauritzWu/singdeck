@@ -37,6 +37,11 @@ jobs:
         run: bash tests/fixed-subscription.sh
       - name: Check fixed subscription with real Caddy and HTTPS
         run: |
+          mihomo_dir=$(mktemp -d)
+          curl -fsSL --retry 2 https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v1-v1.19.34.gz -o "$mihomo_dir/mihomo.gz"
+          (cd "$mihomo_dir" && echo '0c07340a01408d033dda4088ea2a4c1e4d82aeed7b2f84f7c046e93b6ff3290c  mihomo.gz' | sha256sum -c -)
+          gzip -dc "$mihomo_dir/mihomo.gz" >"$mihomo_dir/mihomo"
+          chmod 755 "$mihomo_dir/mihomo"
           caddy_path=$(command -v caddy || true)
           if [[ -z $caddy_path ]]; then
             sudo apt-get update
@@ -46,7 +51,7 @@ jobs:
             dpkg-deb -x "$package_dir"/caddy_*.deb "$package_dir"
             caddy_path="$package_dir/usr/bin/caddy"
           fi
-          sudo unshare --net env PATH="$(dirname "$caddy_path"):$PATH" bash tests/fixed-subscription-caddy.sh
+          sudo unshare --net env PATH="$mihomo_dir:$(dirname "$caddy_path"):$PATH" bash tests/fixed-subscription-caddy.sh
       - name: Simulate package update and rollback
         run: bash tests/upgrade.sh
       - name: Check IPv4 and IPv6 node generation

@@ -51,11 +51,25 @@ docker exec -i "$box" bash -se <<'GUEST'
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o APT::Update::Error-Mode=any update
-apt-get install -y --no-install-recommends curl ca-certificates
+apt-get install -y --no-install-recommends curl ca-certificates expect
 if curl --noproxy '*' -4fsS --connect-timeout 2 --max-time 4 https://raw.githubusercontent.com/; then exit 1; fi
 command -v qrencode && exit 1
 # 第一次安裝走 README 的原始指令並補齊依賴。
-open_installer() { printf '0\n' | timeout 180 script -qec 'bash /tmp/install' /dev/null; }
+open_installer() {
+    expect <<'EXPECT'
+set timeout 180
+spawn bash /tmp/install
+expect {
+    -exact "0 退出]：" { send "0\r" }
+    timeout { exit 124 }
+    eof { exit 1 }
+}
+expect {
+    eof { exit [lindex [wait] 3] }
+    timeout { exit 124 }
+}
+EXPECT
+}
 open_installer
 revision=$(sed -n 's/^revision=//p' /tmp/install)
 root=/usr/local/lib/jc

@@ -28,7 +28,8 @@ reality_keys() { private=test-private; public=test-public; }
 check() { jq -e 'type == "object"' "$1" >/dev/null; }
 new_service() { mkdir -m 700 -- "$test_dir/$1"; }
 cfg() { printf '%s/%s/config.json\n' "$test_dir" "$1"; }
-private_put() { cat >"$1"; }
+private_profile_dir() { mkdir -p -- "$1"; }
+put() { cat >"$1"; }
 unit_file() { :; }
 systemctl() {
     case "$1" in
@@ -68,6 +69,7 @@ profiles="$test_dir/published"
 mkdir -p "$profiles/five"
 cp "$dir/profiles/"*.json "$dir/profiles/"*.sub "$profiles/five/"
 auth_required() { :; }
+profile_dir() { mkdir -p -- "$1"; }
 put() { cat >"$1"; }
 change_five_port reality 28443
 grep -F "@[$ipv6]:28443?" "$dir/profiles/links.txt" >/dev/null
@@ -210,6 +212,14 @@ fi
 
 show_qr() { printf 'QR %s\n' "$1"; }
 output=$(five_share)
+[[ $output != *'insecure=1'* && $output == *"$dir/profiles/all.json"* ]]
+(
+    source <(sed -n '/^self_signed_export_menu() {$/,/^}$/p' "$root/bootstrap.sh")
+    option() { :; }
+    choose() { selection=1; }
+    duo() { printf '%s\n' "$*"; }
+    [[ $(self_signed_export_menu) == five-share ]]
+)
 [[ $(grep -c '^QR ' <<<"$output") == 5 ]]
 [[ $(grep -cE '^(vless|vmess|hysteria2|tuic|anytls)://' <<<"$output") == 5 ]]
 for label in "${kinds[@]}" all; do
@@ -218,14 +228,14 @@ done
 grep -F "$dir/local-tls.crt" <<<"$output" >/dev/null
 
 links_before=$(sha256sum "$dir/profiles/links.txt" "$dir/profiles/all.json")
-for value in n N; do
+for value in n N ''; do
     cancelled=$(five_share --v2rayn <<<"$value")
     [[ $cancelled != *'QR '* ]]
 done
-for value in y Y ''; do
+for value in y Y; do
     output=$(five_share --v2rayn <<<"$value" 2>"$test_dir/confirm-prompt")
     [[ $(grep -c '^QR ' <<<"$output") == 5 ]]
-    grep -Fq '[Y/N]（回车默认 Y）' "$test_dir/confirm-prompt"
+    grep -Fq '[Y/N]（回车默认 N）' "$test_dir/confirm-prompt"
 done
 jc_confirm '测试无效输入后确认？' <<< $'invalid\ny' 2>"$test_dir/confirm-prompt"
 grep -Fq '请输入 Y 或 N。' "$test_dir/confirm-prompt"

@@ -33,12 +33,12 @@ jc_ui_theme() {
 }
 
 jc_confirm() {
-    local answer
+    local answer default=${2:-Y}
     while true; do
-        printf '%s%s [Y/N]（回车默认 Y）：%s' "${muted:-}" "$1" "${reset:-}" >&2
+        printf '%s%s [Y/N]（回车默认 %s）：%s' "${muted:-}" "$1" "$default" "${reset:-}" >&2
         IFS= read -r answer || return 1
-        case "$answer" in
-            ''|[Yy]) return 0 ;;
+        case "${answer:-$default}" in
+            [Yy]) return 0 ;;
             [Nn]) return 1 ;;
             *) printf '\n%s\n' '请输入 Y 或 N。' >&2 ;;
         esac

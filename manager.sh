@@ -257,6 +257,7 @@ uninstall() {
         dirs+=("/usr/local/lib/jc")
     fi
     if [[ -d $profiles && ! -L $profiles ]]; then
+        if managed_batch_workspace; then dirs+=("$profiles/.singdeck-batch"); fi
         if [[ -d $profiles/five && ! -L $profiles/five ]]; then
             for kind in "${kinds[@]}" all; do
                 for ext in json sub; do files+=("$profiles/five/$kind.$ext"); done
@@ -300,7 +301,7 @@ uninstall() {
     if (( ${#files[@]} )); then rm -f -- "${files[@]}"; fi
     systemctl daemon-reload
     printf '%sJC 已完整卸载。%s\n' "$green" "$reset"
-    printf '重新安装请访问 https://github.com/LauritzWu/jc-vps/releases/latest\n'
+    printf '重新安装请访问 https://github.com/LauritzWu/singdeck/releases/latest\n'
 }
 configure_site() {
     local first_line
@@ -407,8 +408,10 @@ port_backup='' port_paths=()
 address_backup='' address_paths=()
 site_backup=''
 site_bind_migration=false
+publish_stage='' publish_inode=''
 cleanup() {
     local code=$? name recovered=true
+    if [[ -n $publish_stage ]]; then finish_profile_batch "$code" || recovered=false; fi
     if (( code != 0 )); then
         if [[ -n $site_backup ]]; then
             if $site_bind_migration && ! release_caddy_quic "$caddyfile" :8443; then
@@ -500,10 +503,73 @@ auth_required() {
     [[ $code == 401 ]] || fail "匿名访问 $2 返回 $code，停止发布"
 }
 profile_dir() {
-    mkdir -p -- "$1"
-    chown root:caddy -- "$1"
+    mkdir -p -- "$1" || return 1
+    chown root:caddy -- "$1" || return 1
     chmod 750 -- "$1"
 }
+managed_batch_workspace() {
+    local work="$profiles/.singdeck-batch"
+    [[ -d $work && ! -L $work && -f $work/.managed-by-singdeck && ! -L $work/.managed-by-singdeck ]]
+}
+
+exchange_profile_dirs() {
+    python3 - "$1" "$2" <<'PY'
+import ctypes
+import os
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+at_fdcwd = -100
+rename_exchange = 2
+if libc.renameat2(at_fdcwd, os.fsencode(sys.argv[1]),
+                  at_fdcwd, os.fsencode(sys.argv[2]), rename_exchange) != 0:
+    raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+PY
+}
+
+publish_profile_batch() {
+    local source=$1 work="$profiles/.singdeck-batch" live="$profiles/five" name
+    shift
+    (( $# )) || return 0
+    [[ ! -L $profiles && ! -L $live ]] || fail '訂閱目錄為符號連結，已停止發布'
+    profile_dir "$profiles" || fail '無法準備訂閱根目錄'
+    profile_dir "$live" || fail '無法準備訂閱目錄'
+    if mkdir -m 700 -- "$work" 2>/dev/null; then
+        touch "$work/.managed-by-singdeck" || fail '無法標記暫存目錄'
+    elif ! managed_batch_workspace; then
+        fail "無法確認暫存目錄歸屬：$work"
+    fi
+    # The manager lock excludes other publishers. After SIGKILL, only the
+    # live directory is authoritative, on either side of the exchange.
+    publish_stage="$work/next"
+    rm -rf -- "$publish_stage" || fail '無法清理上次的暫存檔'
+    cp -a -- "$live" "$publish_stage" || fail '無法準備訂閱副本'
+    for name in "$@"; do
+        [[ -s $source/$name ]] || fail "訂閱檔案為空：$name"
+        put "$publish_stage/$name" 640 caddy <"$source/$name" || fail "無法寫入訂閱：$name"
+        case "$name" in
+            *.json) jq -e 'type == "object"' "$publish_stage/$name" >/dev/null || fail "JSON 無效：$name" ;;
+            *.sub) base64 -d "$publish_stage/$name" >/dev/null || fail "Base64 無效：$name" ;;
+        esac
+    done
+    publish_inode=$(stat -c '%d:%i' -- "$publish_stage") || fail '無法識別訂閱批次'
+    exchange_profile_dirs "$publish_stage" "$live" || fail '無法切換訂閱批次，請檢查 Python 3 與檔案系統'
+}
+
+finish_profile_batch() {
+    local status=$1
+    [[ -n $publish_stage ]] || return 0
+    if (( status != 0 )) && [[ -n $publish_inode && $(stat -c '%d:%i' -- "$profiles/five") == "$publish_inode" ]]; then
+        exchange_profile_dirs "$publish_stage" "$profiles/five" || {
+            printf '無法還原訂閱，上一批保留於 %s\n' "$publish_stage" >&2
+            return 1
+        }
+    fi
+    publish_inode=''
+    rm -rf -- "$publish_stage" || printf '暫存訂閱留待下次清理：%s\n' "$publish_stage" >&2
+    publish_stage=''
+}
+
 site_block() {
     awk -v marker="$1:8443 {" '$0 == marker {inside=1} inside {print} inside && /^}/ {exit}' "$caddyfile"
 }
@@ -761,20 +827,12 @@ five_deploy() {
     printf '客户端配置与分享链接位于 %s\n' "$dir"
 }
 
-put_port_file() {
-    if [[ $1 == "$profiles/five/"* ]]; then
-        put "$1" 640 caddy
-    else
-        private_put "$1"
-    fi
-}
-
 restore_five_files() {
     local backup=$1 i restored=true
     shift
     local paths=("$@")
     for i in "${!paths[@]}"; do
-        put_port_file "${paths[i]}" <"$backup/$i" || restored=false
+        private_put "${paths[i]}" <"$backup/$i" || restored=false
     done
     "$restored"
 }
@@ -788,7 +846,7 @@ restore_five_port() {
 
 change_five_port() {
     local kind=$1 new_port=$2 i old_port config dir type link authority flag transport rows domain file label ext
-    local links=() files=()
+    local links=() files=() published=()
     for i in "${!kinds[@]}"; do
         [[ ${kinds[i]} != "$kind" ]] || break
     done
@@ -850,7 +908,7 @@ change_five_port() {
                 domain=$(jq -er '.inbounds[] | select(.type=="vmess") | .tls.server_name' "$config")
                 valid_domain "$domain"
                 auth_required "$domain" "/profiles/five/$label.$ext"
-                files+=("$file")
+                published+=("$label.$ext")
             fi
         done
     done
@@ -865,9 +923,11 @@ change_five_port() {
     private_put "$config" <"$scratch/port/config.json"
     restart_managed "$five" || fail '新端口启动或监听检查失败，正在回退'
     for file in "${files[@]:1}"; do
-        put_port_file "$file" <"$scratch/port/${file##*/}" || fail '更新客户端配置失败，正在回退'
+        private_put "$file" <"$scratch/port/${file##*/}" || fail '更新客户端配置失败，正在回退'
     done
-    port_backup=''
+    publish_profile_batch "$scratch/port" "${published[@]}"
+    port_backup='' publish_inode=''
+    finish_profile_batch 0
     fw_commit || fail '节点端口已更新，无法提交 UFW 记录，将在下次操作时检查'
     if [[ $fw_mode == smart ]]; then fw_prune "$old_port/$transport"; fi
     printf '%s 端口已从 %s 改为 %s/%s。备份位于 %s\n' "$kind" "$old_port" "$new_port" "$transport" "$backup"
@@ -883,7 +943,7 @@ change_five_port() {
 
 change_five_address() {
     local requested=$1 config dir old host bind domain uri old_uri label ext i link authority file scheme
-    local links=() files=()
+    local links=() files=() published=()
     config=$(cfg "$five")
     dir="$(dirname -- "$config")/profiles"
     [[ -s $config && -s $dir/all.json ]] || fail '请先完成五协议安装'
@@ -944,7 +1004,7 @@ change_five_address() {
             if [[ -f $file ]]; then
                 valid_domain "$domain"
                 auth_required "$domain" "/profiles/five/$label.$ext"
-                files+=("$file")
+                published+=("$label.$ext")
             fi
         done
     done
@@ -956,9 +1016,11 @@ change_five_address() {
     address_paths=("${files[@]}")
     address_backup=$backup
     for file in "${files[@]}"; do
-        put_port_file "$file" <"$scratch/address/${file##*/}" || fail '更新客户端配置失败，正在回退'
+        private_put "$file" <"$scratch/address/${file##*/}" || fail '更新客户端配置失败，正在回退'
     done
-    address_backup=''
+    publish_profile_batch "$scratch/address" "${published[@]}"
+    address_backup='' publish_inode=''
+    finish_profile_batch 0
     printf '节点地址已刷新。备份位于 %s\n' "$backup"
     echo '请重新导入节点或刷新订阅，并核对订阅域名的 A/AAAA 记录。'
 }
@@ -1026,6 +1088,7 @@ five_share() {
     local domain hash auth port reality_port url dir block prefix=/profiles/five
     dir="$(dirname -- "$(cfg "$five")")/profiles"
     local i=0 link label ext handshake fixed=false
+    local published=()
     local aliases=() encoded_aliases=()
     set_node_aliases
     domain=$(jq -r '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$(cfg "$five")")
@@ -1036,7 +1099,7 @@ five_share() {
         mapfile -t links <"$dir/links.txt"
         if [[ ${1:-} == --v2rayn ]]; then
             echo '兼容链接会让 TUIC 和 AnyTLS 跳过服务器证书验证。请仅在确认风险后导入。'
-            jc_confirm '生成兼容链接？' || return 0
+            jc_confirm '產生相容連結？' N || return 0
             fingerprint=$(openssl x509 -in "$(dirname -- "$dir")/local-tls.crt" -outform DER |
                 sha256sum | cut -d' ' -f1) || fail '无法读取服务器证书指纹'
             links[2]="${links[2]%#*}&pinSHA256=$fingerprint#${links[2]##*#}"
@@ -1044,7 +1107,8 @@ five_share() {
             links[4]="${links[4]%#*}&insecure=1#${links[4]##*#}"
             echo 'HY2 链接包含证书指纹。请用 v2rayN 导入后分别测试连接。'
         else
-            echo 'VLESS、VMess 可直接导入；HY2、TUIC、AnyTLS 扫码后须配置服务器证书，或直接导入下方 sing-box JSON。'
+            printf '建議透過 SSH 下載並匯入 %s/all.json；HY2、TUIC 與 AnyTLS 已固定伺服器公鑰。\n' "$dir"
+            echo 'VLESS、VMess 可直接匯入連結。若使用其他三項的 QR Code，請在客戶端設定伺服器憑證。'
         fi
         printf '五协议节点链接与二维码（含凭据）\n'
         for link in "${links[@]}"; do
@@ -1101,21 +1165,17 @@ CADDY
             for ext in json sub; do
                 test -s "$dir/$label.$ext"
                 auth_required "$domain" "$prefix/$label.$ext"
+                published+=("$label.$ext")
             done
         done
         if $fixed; then enable_fixed_subscription "$domain"; fi
-        profile_dir "$profiles"
-        profile_dir "$profiles/five"
-        for label in "${kinds[@]}" all; do
-            for ext in json sub; do
-                put "$profiles/five/$label.$ext" 640 caddy <"$dir/$label.$ext"
-            done
-        done
+        publish_profile_batch "$dir" "${published[@]}"
         if $fixed; then
             fw_commit || fail '无法保存 HTTPS 订阅防火墙规则'
             echo '固定订阅入口使用 TCP 8443。请核对云防火墙并从外网验证 HTTPS 订阅。'
         fi
-        site_backup=''
+        site_backup='' publish_inode=''
+        finish_profile_batch 0
     fi
     printf '%s链接和二维码含节点凭据，请勿公开分享。%s\n' "$yellow" "$reset"
     while IFS= read -r link; do

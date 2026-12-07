@@ -34,7 +34,7 @@ if ! $installed; then
         exit 1
     fi
     printf '正在下载 JC 程序与模板（%s）…\n' "$revision"
-    source_url="https://raw.githubusercontent.com/LauritzWu/jc-vps/$revision"
+    source_url="https://raw.githubusercontent.com/LauritzWu/singdeck/$revision"
     dir=$(mktemp -d)
     trap 'rm -rf -- "$dir"' EXIT
     mkdir "$dir/lib"
@@ -49,11 +49,11 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-2e45bdb1260540898eaf0711f5d9ab05b80d4d447f5f2faa8ed869280869f4f1  manager.sh
+3b32292d85dcbb8a99c0010f0490bfcb8e9519cfe0d7c6af7c73051ec81500ef  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
-550794b3bd0299ac3f616441b8accfb8427f2396ee7e53844cd240634e0c8184  lib/ui.sh
+f3c5663851c00cc7fe1702ea5dcdfd1d6d8ed6e5ae5e2f30a1e43f2a30b59b31  lib/ui.sh
 SHA256
 ) || { printf 'JC 程序校验失败，请重新安装该版本。\n' >&2; exit 1; }
 if [[ $action == --check ]]; then exit 0; fi
@@ -126,6 +126,18 @@ choose_preset_reality() {
 
 five_deployed() {
     [[ -e /etc/$five_service/config.json || -e /etc/systemd/system/$five_service.service ]]
+}
+
+self_signed_export_menu() {
+    local selection
+    option 1 '查看公鑰固定 JSON 與一般節點連結（預設）'
+    option 2 '產生 v2rayN 相容連結與 QR Code（需明確確認）'
+    option 3 '稍后查看'
+    choose
+    case "$selection" in
+        1) duo five-share || return 1 ;;
+        2) duo five-share --v2rayn || return 1 ;;
+    esac
 }
 
 quick_install() {
@@ -363,14 +375,7 @@ quick_install() {
     printf '\n%s五协议安装成功 · 本机监听已确认 · 已启用开机自启%s\n' "$green" "$reset"
     echo '请在云防火墙放行上面列出的 TCP/UDP 端口，再从客户端逐条验证。'
     if [[ $mode == 2 ]]; then
-        option 1 '生成 v2rayN 兼容链接和二维码（需确认）'
-        option 2 '查看普通链接和公钥固定 JSON'
-        option 3 '稍后查看'
-        choose
-        case "$selection" in
-            1) duo five-share --v2rayn || return 1 ;;
-            2) duo five-share || return 1 ;;
-        esac
+        self_signed_export_menu || return 1
     else
         option 1 '查看节点链接和配置文件（含凭据）'
         option 2 '稍后在客户端与订阅菜单查看'
@@ -520,7 +525,7 @@ install_shortcut() {
 
 init_tools() {
     local missing=() pair package tool
-    for pair in jq:jq qrencode:qrencode openssl:openssl iproute2:ss util-linux:flock; do
+    for pair in jq:jq qrencode:qrencode openssl:openssl iproute2:ss util-linux:flock python3:python3; do
         package=${pair%:*}; tool=${pair#*:}
         command -v "$tool" >/dev/null || missing+=("$package")
     done
@@ -769,7 +774,7 @@ tools_menu() {
             6)
                 if duo uninstall; then
                     printf '\n%s\n' '如需装回本次运行的版本，请复制下面两行。' "revision=$revision" \
-                        's=$(curl -4fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/jc-vps/$revision/bootstrap.sh") && bash -c "$s" -- "$revision"'
+                        's=$(curl -4fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") && bash -c "$s" -- "$revision"'
                     exit 0
                 fi ;;
             *) echo '无效选项。' ;;

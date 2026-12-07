@@ -49,11 +49,11 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-7e8fd06857f56be197f8eed72f11fe15336fb95f68232c85a39ac8b0ffa22ea4  manager.sh
+a9a7de7b86d17d6a3257e318b49360f9658606228e80ccd1f19ad1cf87241567  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
-f3c5663851c00cc7fe1702ea5dcdfd1d6d8ed6e5ae5e2f30a1e43f2a30b59b31  lib/ui.sh
+09ae318e524673627777b61d817cc4163d6abe3ddd697c7ec85eca4a51d8f85e  lib/ui.sh
 SHA256
 ) || { printf 'JC 程序校验失败，请重新安装该版本。\n' >&2; exit 1; }
 if [[ $action == --check ]]; then exit 0; fi
@@ -386,7 +386,7 @@ quick_install() {
 
 jc_ui_theme menu
 
-heading() { printf '\n%s%s%s\n' "$ink" "$1" "$reset"; }
+heading() { printf '\n %s▏%s %s%s%s\n' "$accent" "$reset" "$bold" "$1" "$reset"; }
 option() { printf ' %s%s%s  %s%s%s\n' "$accent" "$1" "$reset" "${3:-$ink}" "$2" "$reset"; }
 choose() {
     read -r -p "${muted}请选择 [回车默认 1，${1:-0 返回}]：$reset" selection </dev/tty || exit 1
@@ -646,12 +646,12 @@ vps_summary() {
         kernel=$(/usr/bin/sing-box version 2>/dev/null | sed -n '1p' || true)
         kernel=${kernel#sing-box version }
     fi
-    heading 'VPS 概况'
-    printf ' 主机  %s    系统  %s\n' "$(hostname)" "${os:-未知}"
-    printf ' Linux %s    架构  %s    sing-box  %s\n' "$(uname -r)" "$(uname -m)" "${kernel:-未检测到}"
-    printf ' IPv4  %s\n IPv6  %s\n' "${ipv4:-未检测到}" "${ipv6:-未检测到}"
-    printf ' 地区  %s\n 服务  五协议 %s%s%s%s\n' "${region:-未能识别（系统工具可手动覆盖）}" \
-        "$state_color" "$state" "$reset" "$autostart"
+    heading '主機資訊'
+    printf '  %s主機%s    %s\n  %s系統%s    %s · %s\n' "$muted" "$reset" "$(hostname)" "$muted" "$reset" "${os:-未知}" "$(uname -m)"
+    printf '  %s核心%s    %s\n  %ssing-box%s %s\n' "$muted" "$reset" "$(uname -r)" "$muted" "$reset" "${kernel:-未安裝}"
+    heading '網路與服務'
+    printf '  %sIPv4%s    %s\n  %sIPv6%s    %s\n' "$muted" "$reset" "${ipv4:-未偵測到}" "$muted" "$reset" "${ipv6:-未偵測到}"
+    printf '  %s地區%s    %s\n  %s服務%s    %s%s%s%s\n' "$muted" "$reset" "${region:-未知}" "$muted" "$reset" "$state_color" "$state" "$reset" "$autostart"
 }
 
 show_deployment() {
@@ -792,70 +792,6 @@ home_width() {
     printf '%s' "$columns"
 }
 
-home_portrait() {
-    case $1 in
-        wide)
-            cat <<'SHEPHERD'
-               ⢠⣶⣄
-              ⢠⢯⣿⣿⡄
-             ⢠⣟⣾⡟⣿⣷  ⣴⣿
-            ⢠⡟⣼⣿⡇⢹⣿⣀⡼⣽⣿
-           ⢠⣿⡇⣿⣿⠇⢀⣿⣿⣷⣿⢿
-          ⢰⣿⡗⡿⡞⣿⣇⢼⣿⣷⣇⣩⣟⣤⣀
-         ⢀⣟⣿⣷⣧⣤⣼⠿⠛⣿⢋⣾⢿⣿⠛⠉⠳⢦⡀
-        ⣠⣿⡇⢹⣿⡏⢿⣿⣷⣴⢟⣾⣧⠔⠓⣁⣔⣿⣷⢼⡆
-       ⣠⣿⠿⣿⡀⢹⣷⢪⣿⣿⠟⣾⣿⣿⣷⢾⣟⠻⢿⣿⣷⣑⠤⣀
-      ⣨⡿⠑⠁⠘⢱⣠⡿⠛⣿⣡⡾⠛⠉   ⠙⠷⠆⠉⣿⣏⣓⣶⣭⣔⣤⣄
-     ⢀⣿⣷⣴⢂⣤⠾⠉⣴⣞⠿⠁  ⠚  ⣤⣄⣀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣏⣽⣶
-    ⢀⣽⣿⣟⣏⣿⡗  ⣥⢀  ⢀ ⡀ ⠚⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠇
-   ⣠⣿⣿⣿⣿⣿⣾⣅⠄ ⢹⢇ ⠈⠙⠿⠟⢛⣿⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁
-  ⠐⣻⢏⢉⣩⡝⠛⢿⣿⣤⡄ ⠙⠿⣷⡄   ⣰⣿⣿⠟⠛⠛⠋⠉⠉⠙⠉⠉
- ⢀⣼⣿⠟⠟⠋   ⠙⢿⣷⣿⣄⣄⠠⡙⢷⡀⢀⠿⠃⣿⠆
-  ⡼⣋⣀⣤⢄⣀ ⠁⠁ ⠁⠙⠻⣿⣷⣿⠂ ⢠⢇ ⣸⣷
-  ⠜⠉⠋⠑⠻⠷⠟⠷⣶⣤⠄  ⠈⠙⢿⣇⢠⢀⠁⢠⣿⠇
-          ⠉⠉⠙⠛⠶⠷⣦⡁⠙⠻⣦⡀⣼⡇
-                 ⠉   ⠁⠏
-SHEPHERD
-            ;;
-        medium)
-            cat <<'SHEPHERD'
-            ⢠⣶⡄
-           ⢠⢷⣿⣿⡀  ⣀
-          ⢠⢿⣿⠟⣿⡇⢀⣾⣿
-         ⢠⣿⣿⣿⡇⢹⣷⣿⣿⣿
-        ⢰⣿⢿⣾⣿⣇⣾⣿⣿⣛⣿⣄
-       ⢰⣟⣿⣽⣤⣼⡿⢻⡟⣽⠿⣿⠋⢙⡦⡀
-      ⢠⣿⣇⢿⣿⢹⣿⣷⡿⣽⣿⣆⢉⣴⣿⣿⡞⡇
-     ⢴⡿⠻⢷ ⢿⣵⣿⢟⣵⡿⠟⠟⠛⢮⣝⠿⣿⣮⣖⡤⢄⡀
-    ⢰⣟⣅⡄⢀⡵⢟⣠⣿⠟⠁⢀⠄ ⢀⠈⢁⣤⣿⣷⣷⣿⣿⣿⡷⢦⡄
-   ⢀⣿⣿⣟⣽⡍ ⢘⠁⠁    ⠴⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃
-  ⣠⣿⣿⣿⣿⣼⣅ ⢐⢟⢀⠐⠟⠟⠓⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁
- ⠐⣿⣣⣭⡕⠉⠻⣿⣶⢀⠈⠛⢷⣄  ⣰⣿⣿⠉⠉⠉⠉⠉⠉⠁
- ⢞⡿⠛⠁ ⠐⢄⠌⠛⢿⣧⣦⣔⣝⠃ ⡏⠁⣿⡀
- ⢈⠶⠾⢫⣶⣤⣄⣄  ⠈⠛⢿⣷⢀⠐⠗⢀⣿⠃
-        ⠛⠛⠶⠤⢤⣄⠙⠷⣇ ⣸⡇
-             ⠈⠑  ⠑⠇⠁
-SHEPHERD
-            ;;
-        compact)
-            cat <<'SHEPHERD'
-         ⣴⣦
-        ⣰⣿⣿⡆⢀⣴
-       ⣼⣿⣿⢸⣧⣾⣿
-      ⣴⣟⠿⢿⣼⣿⣏⣿⣄⡀
-     ⣼⡿⣿⢿⣿⣭⣧⣏⠿⢁⣼⣇⡄
-    ⣼⠿⡇⢹⣾⣿⢿⡿⠿⠾⣝⡻⢷⣕⣄⢀
-   ⣸⣧⣄⡤⢟⣵⠟⠉⠠ ⣠⣈⣥⣾⣿⣿⣿⣿⣗⡄
-  ⣴⣿⣿⣿⠁ ⡤ ⢤⣤⣤⣝⣿⣿⣿⣿⣿⣿⣿⡟⠁
- ⢸⣏⣩⠟⠻⣧⣄⡙⠷⣄ ⢈⣿⣿⠛⠛⠛⠛⠋⠁
-⠐⡿⣋⡁⡀⠐⠌⠛⠷⣶⣾⠁⢐⠁⣿
- ⠈⠉⠙⠛⠓⠶⢤⣀⣈⠻⣴⡈⢰⡟
-         ⠉⠓ ⠙⠘⠁
-SHEPHERD
-            ;;
-    esac
-}
-
 home_overview() {
     local health line label
     vps_summary brief
@@ -872,71 +808,52 @@ home_overview() {
 }
 
 home_banner() {
-    local LC_ALL=C.UTF-8
-    local width=$1 style art_width index row slot start
-    local portrait=() title=() overview=()
+    local width=$1 i
+    local portrait=(
+        '     ⢀⣾⣆⢀⡀'
+        '    ⣠⣿⣟⣿⣾⣇⡀'
+        '   ⣰⣟⣟⣿⣿⣯⣧⣾⣆⡀'
+        '  ⣼⣷⡞⢑⠋⣀⣀⣶⣶⣿⣿⣿⡷'
+        ' ⡾⠟⠙⠳⢬⣗⡦⢸⢻⠉⠉⠉⠉'
+        ' ⠉⠉⠉⠒⠢⠬⠓⠆⡞'
+    )
+    local lines=("$bold${accent}SingDeck$reset  $muted· VPS 管理$reset")
+    local summary
+    while IFS= read -r summary; do lines+=("$summary"); done < <(home_overview)
     printf '\n'
-    if [[ ${JC_BANNER:-} == plain ]] || (( width < 28 )); then
-        printf ' %sSingDeck%s · VPS 管理\n' "$accent" "$reset"
-        heading '运行概况'
-        home_overview
-        return
-    fi
-
-    if (( width >= 84 )); then
-        style=wide art_width=38
-    elif (( width >= 54 )); then
-        style=medium art_width=31
+    if (( width >= 64 )) && [[ ${JC_BANNER:-} != plain ]]; then
+        local LC_ALL=C.UTF-8
+        for i in "${!portrait[@]}"; do
+            printf '  %s%s%s%*s%s\n' "$sketch" "${portrait[i]}" "$reset" "$((18 - ${#portrait[i]}))" '' "${lines[i]:-}"
+        done
     else
-        style=compact art_width=23
-    fi
-    mapfile -t portrait < <(home_portrait "$style")
-    if (( width >= 54 )); then
-        title=(
-            "$accent  SingDeck$reset"
-            "$muted  sing-box · VPS 管理$reset"
-        )
-    elif (( width >= 43 )); then
-        title=("$accent"'SingDeck · VPS 管理'"$reset")
-    fi
-    if (( width >= 78 )); then
-        mapfile -t overview < <(home_overview)
-        title+=('' "$ink"'  运行概况'"$reset" "${overview[@]}")
-    fi
-
-    start=$(( (${#portrait[@]} - ${#title[@]}) / 2 ))
-    for index in "${!portrait[@]}"; do
-        row=${portrait[index]}
-        slot=$((index - start))
-        if (( slot >= 0 && slot < ${#title[@]} )) && [[ -n ${title[slot]} ]]; then
-            printf ' %s%s%s%*s%s\n' "$sketch" "$row" "$reset" \
-                "$((art_width + 4 - ${#row}))" '' "${title[slot]}"
-        else
-            printf ' %s%s%s\n' "$sketch" "$row" "$reset"
-        fi
-    done
-    if (( ${#title[@]} == 0 )); then
-        printf '\n %sSingDeck%s · VPS 管理\n' "$accent" "$reset"
-    fi
-    if (( width < 78 )); then
-        heading '运行概况'
-        home_overview
+        printf ' %s\n' "${lines[@]}"
     fi
 }
 
 home_menu() {
-    local deployed=$1
-    heading '管理菜单'
-    if $deployed; then option 1 '部署概况'; else option 1 '一键安装 sing-box'; fi
-    option 2 '运行日志'
-    option 3 '服务状态'
-    option 4 '服务管理'
-    option 5 '客户端与订阅'
-    printf '\n'
-    option 6 '网络与防火墙'
-    option 7 '系统工具'
-    option 8 'TLS 证书检查'
-    option 9 '配置体检'
+    local deployed=$1 width=$2 i label wide_chars
+    local LC_ALL=C.UTF-8
+    local left=('一键安装 sing-box' '运行日志' '服务状态' '服务管理' '客户端与订阅')
+    local right=('网络与防火墙' '系统工具' 'TLS 证书检查' '配置体检')
+    if $deployed; then left[0]='部署概况'; fi
+    if (( width >= 64 )); then
+        printf '\n %s%s節點與服務%s%18s%s%s維護工具%s\n' "$bold" "$ink" "$reset" '' "$bold" "$ink" "$reset"
+        for i in "${!left[@]}"; do
+            label=${left[i]}
+            wide_chars=${label//[ -~]/}
+            printf ' %s%d%s  %s%s%s' "$accent" "$((i+1))" "$reset" "$ink" "$label" "$reset"
+            if (( i < ${#right[@]} )); then
+                printf '%*s%s%d%s  %s%s%s' "$((23 - ${#label} - ${#wide_chars}))" '' "$accent" "$((i+6))" "$reset" "$ink" "${right[i]}" "$reset"
+            fi
+            printf '\n'
+        done
+    else
+        heading '節點與服務'
+        for i in "${!left[@]}"; do option "$((i+1))" "${left[i]}"; done
+        heading '維護工具'
+        for i in "${!right[@]}"; do option "$((i+6))" "${right[i]}"; done
+    fi
     printf '\n'
     option 0 '退出'
     printf '\n'
@@ -959,7 +876,7 @@ while true; do
     home_banner "$width"
     deployed=false
     if five_deployed; then deployed=true; fi
-    home_menu "$deployed"
+    home_menu "$deployed" "$width"
     choose '0 退出'
     case "$selection" in
         1)

@@ -221,6 +221,17 @@ if (five_share --publish) >/dev/null 2>&1; then
 fi
 
 show_qr() { printf 'QR %s\n' "$1"; }
+(
+    jc_ui_theme menu
+    aliases=(REALITY VMess HY2 TUIC AnyTLS)
+    links=(r v h t a)
+    picked=$(share_picker 'https://example.com/p' "${links[@]}" <<< $'3\n0')
+    [[ $(grep -c '^QR ' <<<"$picked") == 1 && $picked == *'QR h'* && $picked == *'/hy2.sub'* ]]
+    picked=$(share_picker '' "${links[@]}" <<< $'6\n0')
+    [[ $picked == *$'r\nv\nh\nt\na'* && $picked != *'QR '* ]]
+    picked=$(share_picker '' "${links[@]}" <<< '')
+    [[ $picked != *'QR '* ]]
+)
 output=$(five_share)
 [[ $output != *'insecure=1'* && $output == *"$dir/profiles/all.json"* ]]
 (

@@ -3,9 +3,10 @@
 
 jc_ui_theme() {
     local scope=$1
-    ink='' muted='' accent='' sketch='' red='' terminal_reset=''
+    ink='' muted='' accent='' sketch='' red='' bold='' green='' terminal_reset=''
     if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]]; then
         terminal_reset=$'\033[0m'
+        bold=$'\033[1m'; green=$'\033[32m'
         ink=$'\033[37m'; accent=$'\033[33m'; red=$'\033[31m'
         if [[ ${JC_THEME:-dark} == light ]]; then ink=$'\033[30m'; fi
         muted=$ink; sketch=$ink
@@ -14,8 +15,8 @@ jc_ui_theme() {
                 ink=$'\033[38;2;41;39;35m'; muted=$'\033[38;2;111;102;91m'; accent=$'\033[38;2;162;84;62m'
                 sketch=$'\033[38;2;130;105;83m'; red=$'\033[38;2;145;66;54m'
             else
-                ink=$'\033[38;2;232;228;219m'; muted=$'\033[38;2;181;174;162m'; accent=$'\033[38;2;212;150;125m'
-                sketch=$'\033[38;2;185;170;150m'; red=$'\033[38;2;224;160;143m'
+                ink=$'\033[38;2;224;229;240m'; muted=$'\033[38;2;163;173;195m'; accent=$'\033[38;2;248;176;124m'
+                sketch=$'\033[38;2;140;162;185m'; red=$'\033[38;2;224;160;143m'
             fi
         elif [[ $TERM == *256color* ]]; then
             if [[ ${JC_THEME:-dark} == light ]]; then
@@ -28,7 +29,7 @@ jc_ui_theme() {
         fi
     fi
 
-    green=$ink; yellow=$muted; reset=$terminal_reset
+    yellow=$muted; reset=$terminal_reset
     if [[ $scope == menu ]]; then reset+=$ink; fi
 }
 

@@ -1125,10 +1125,39 @@ show_qr() {
     if command -v qrencode >/dev/null; then printf '%s' "$1" | qrencode -t ANSIUTF8 -m 2; fi
 }
 
+share_picker() {
+    local base=$1 selection i
+    shift
+    local links=("$@")
+    while true; do
+        printf '\n %s%s節點分享%s  %s選擇要顯示的連結與 QR Code%s\n' "$bold" "$accent" "$reset" "$muted" "$reset"
+        for i in "${!aliases[@]}"; do
+            printf ' %s%d%s  %s\n' "$accent" "$((i+1))" "$reset" "${aliases[i]}"
+        done
+        printf ' %s6%s  複製全部連結\n %s0%s  返回\n' "$accent" "$reset" "$accent" "$reset"
+        IFS= read -r -p '選擇節點 [Enter 返回]：' selection || return 0
+        case "$selection" in
+            0|'') return 0 ;;
+            6) printf '\n%s\n' '全部節點連結（含憑據）'; printf '%s\n' "${links[@]}" ;;
+            [1-5])
+                i=$((selection-1))
+                printf '\n %s%s%s\n' "$bold" "${aliases[i]}" "$reset"
+                show_qr "${links[i]}"
+                if [[ -n $base ]]; then
+                    printf '訂閱      '; print_link "$base/${kinds[i]}.sub"
+                    printf 'sing-box  '; print_link "$base/${kinds[i]}.json"
+                fi ;;
+            *) printf '請輸入 0–6。\n' >&2 ;;
+        esac
+    done
+}
+
 five_share() {
     local domain hash auth port reality_port url dir block prefix=/profiles/five
     dir="$(dirname -- "$(cfg "$five")")/profiles"
     local i=0 link label ext handshake fixed=false
+    local picker=false links=()
+    if [[ ${JC_MENU_ACTIVE:-} == 1 && -t 0 && -t 1 ]]; then picker=true; fi
     local published=()
     local aliases=() encoded_aliases=()
     set_node_aliases
@@ -1136,7 +1165,7 @@ five_share() {
     if [[ -z $domain ]]; then
         [[ ${1:-} != --publish ]] || fail '无自有域名模式请使用本地配置导出'
         refresh_five_aliases "$dir"
-        local links=() fingerprint
+        local fingerprint
         mapfile -t links <"$dir/links.txt"
         if [[ ${1:-} == --v2rayn ]]; then
             echo '兼容链接会让 TUIC 和 AnyTLS 跳过服务器证书验证。请仅在确认风险后导入。'
@@ -1151,14 +1180,18 @@ five_share() {
             printf '建議透過 SSH 下載並匯入 %s/all.json；HY2、TUIC 與 AnyTLS 已固定伺服器公鑰。\n' "$dir"
             echo 'VLESS、VMess 可直接匯入連結。若使用其他三項的 QR Code，請在客戶端設定伺服器憑證。'
         fi
-        printf '五协议节点链接与二维码（含凭据）\n'
-        for link in "${links[@]}"; do
-            printf '\n[%s]\n' "${aliases[i]}"
-            show_qr "$link"
-            i=$((i+1))
-        done
-        printf '\n全部节点链接（每行一个）\n'
-        for link in "${links[@]}"; do print_link "$link"; done
+        if $picker; then
+            share_picker '' "${links[@]}"
+        else
+            printf '五协议节点链接与二维码（含凭据）\n'
+            for link in "${links[@]}"; do
+                printf '\n[%s]\n' "${aliases[i]}"
+                show_qr "$link"
+                i=$((i+1))
+            done
+            printf '\n全部节点链接（每行一个）\n'
+            for link in "${links[@]}"; do print_link "$link"; done
+        fi
         printf '\n本地 sing-box 配置（通过 SSH 下载）\n'
         for i in "${!kinds[@]}"; do
             printf '  %-25s %s/%s.json\n' "${aliases[i]}" "$dir" "${kinds[i]}"
@@ -1219,21 +1252,23 @@ CADDY
         finish_profile_batch 0
     fi
     printf '%s链接和二维码含节点凭据，请勿公开分享。%s\n' "$yellow" "$reset"
-    while IFS= read -r link; do
-        label=${kinds[i]}
-        printf '\n%s[%s]%s\n' "$accent" "${aliases[i]}" "$reset"
-        show_qr "$link"
-        if [[ ${1:-} == --publish ]]; then
-            printf '订阅 '; print_link "$url$prefix/$label.sub"
-            printf 'sing-box '; print_link "$url$prefix/$label.json"
-        fi
-        i=$((i+1))
-    done <"$dir/links.txt"
-    printf '\n%s全部节点链接%s\n' "$accent" "$reset"
-    while IFS= read -r link; do print_link "$link"; done <"$dir/links.txt"
+    if ! $picker; then
+        while IFS= read -r link; do
+            label=${kinds[i]}
+            printf '\n%s[%s]%s\n' "$accent" "${aliases[i]}" "$reset"
+            show_qr "$link"
+            if [[ ${1:-} == --publish ]]; then
+                printf '订阅 '; print_link "$url$prefix/$label.sub"
+                printf 'sing-box '; print_link "$url$prefix/$label.json"
+            fi
+            i=$((i+1))
+        done <"$dir/links.txt"
+        printf '\n%s全部节点链接%s\n' "$accent" "$reset"
+        while IFS= read -r link; do print_link "$link"; done <"$dir/links.txt"
+    fi
     if [[ ${1:-} == --publish ]]; then
         printf '\n%s聚合订阅，用户名 lax%s\n' "$accent" "$reset"
-        show_qr "$url$prefix/all.sub"
+        if $picker; then print_link "$url$prefix/all.sub"; else show_qr "$url$prefix/all.sub"; fi
         if $fixed; then
             printf 'Mihomo YAML 訂閱 '; print_link "$url$prefix/all.yaml"
         else
@@ -1245,6 +1280,12 @@ CADDY
             if [[ $reality_port != 443 ]]; then legacy_url+=":$reality_port"; fi
             printf '当前 REALITY 入口（旧订阅可继续使用） '; print_link "$legacy_url$prefix/all.sub"
         fi
+    fi
+    if $picker; then
+        local base=''
+        if [[ ${1:-} == --publish ]]; then base="$url$prefix"; fi
+        mapfile -t links <"$dir/links.txt"
+        share_picker "$base" "${links[@]}"
     fi
 }
 
@@ -1307,8 +1348,15 @@ five_summary() {
              else "" end)] | @tsv
         ' "$config" 2>/dev/null) || { echo ' 无法读取五协议节点配置。'; return; }
         local name transport sni
+        if [[ ${JC_MENU_ACTIVE:-} == 1 ]]; then
+            printf ' %s協定         傳輸  連接埠%s\n' "$muted" "$reset"
+        fi
         while IFS=$'\t' read -r name transport port sni; do
-            printf ' %-12s %s %s' "$name" "$transport" "$port"
+            if [[ ${JC_MENU_ACTIVE:-} == 1 ]]; then
+                printf ' %-12s %s%-4s%s  %s' "$name" "$muted" "$transport" "$reset" "$port"
+            else
+                printf ' %-12s %s %s' "$name" "$transport" "$port"
+            fi
             if [[ -n $sni ]]; then printf '   SNI: %s' "$sni"; fi
             printf '\n'
         done <<<"$rows"

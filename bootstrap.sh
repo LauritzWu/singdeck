@@ -49,11 +49,11 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-b4f37b7b96d5b0dd0b58984448a67067c6e09061a507cbf1710238241d7f1e2e  manager.sh
+557609f92668de6d88e720a90deb6b6bcf0976ed6f9a820be8ba0cf9aeb71e0c  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
-09ae318e524673627777b61d817cc4163d6abe3ddd697c7ec85eca4a51d8f85e  lib/ui.sh
+67398ce8963ff51c061ced4147bf6b7979f41ae2ef6944f0cca930d30d0c221b  lib/ui.sh
 SHA256
 ) || { printf 'JC 程序校验失败，请重新安装该版本。\n' >&2; exit 1; }
 if [[ $action == --check ]]; then exit 0; fi
@@ -386,7 +386,7 @@ quick_install() {
 
 jc_ui_theme menu
 
-heading() { printf '\n %s▏%s %s%s%s\n' "$accent" "$reset" "$bold" "$1" "$reset"; }
+heading() { printf '\n %s▏ %s%s%s\n' "$title" "$bold" "$1" "$reset"; }
 option() { printf ' %s%s%s  %s%s%s\n' "$accent" "$1" "$reset" "${3:-$ink}" "$2" "$reset"; }
 choose() {
     read -r -p "${muted}请选择 [回车默认 1，${1:-0 返回}]：$reset" selection </dev/tty || exit 1
@@ -629,7 +629,7 @@ vps_summary() {
     fi
 
     if [[ $mode == brief ]]; then
-        printf ' %s%s%s\n' "$muted" "${os:-系统未知}" "$reset"
+        printf ' %s系統%s         %s\n' "$muted" "$reset" "${os:-未知}"
         printf ' %ssing-box     %s%s%s%s%s\n' "$muted" "${state_color:-$ink}" "$state" "$muted" "$autostart" "$reset"
         return
     fi
@@ -793,69 +793,52 @@ home_width() {
 }
 
 home_overview() {
-    local health line label
     vps_summary brief
-    if [[ -s /etc/$five_service/config.json ]] && health=$(duo five-summary --brief); then
-        while IFS= read -r line; do
-            label=${line%%  *}
-            if [[ $label == "$line" ]]; then
-                printf '%s%s%s\n' "$ink" "$line" "$reset"
-            else
-                printf '%s%s%s%s%s\n' "$muted" "$label" "$ink" "${line#"$label"}" "$reset"
-            fi
-        done <<<"$health"
+    if [[ -s /etc/$five_service/config.json ]]; then
+        duo five-summary --brief || printf ' %s無法讀取節點狀態%s\n' "$yellow" "$reset"
     fi
 }
 
 home_banner() {
-    local width=$1 i
-    local portrait=(
-        '     ⢀⣾⣆⢀⡀'
-        '    ⣠⣿⣟⣿⣾⣇⡀'
-        '   ⣰⣟⣟⣿⣿⣯⣧⣾⣆⡀'
-        '  ⣼⣷⡞⢑⠋⣀⣀⣶⣶⣿⣿⣿⡷'
-        ' ⡾⠟⠙⠳⢬⣗⡦⢸⢻⠉⠉⠉⠉'
-        ' ⠉⠉⠉⠒⠢⠬⠓⠆⡞'
-    )
-    local lines=("$bold${accent}SingDeck$reset  $muted· VPS 管理$reset")
-    local summary
-    while IFS= read -r summary; do lines+=("$summary"); done < <(home_overview)
-    printf '\n'
-    if (( width >= 64 )) && [[ ${JC_BANNER:-} != plain ]]; then
-        local LC_ALL=C.UTF-8
-        for i in "${!portrait[@]}"; do
-            printf '  %s%s%s%*s%s\n' "$sketch" "${portrait[i]}" "$reset" "$((18 - ${#portrait[i]}))" '' "${lines[i]:-}"
-        done
-    else
-        printf ' %s\n' "${lines[@]}"
+    local width=$1
+    printf '\n %s%sSingDeck%s  %s· VPS 管理%s\n' "$bold" "$accent" "$reset" "$muted" "$reset"
+    if (( width >= 42 )) && [[ ${JC_BANNER:-} != plain ]]; then
+        printf '%s' "$sketch"
+        cat <<'SHEPHERD'
+         ⣴⣦
+        ⣰⣿⣿⡆⢀⣴
+       ⣼⣿⣿⢸⣧⣾⣿
+      ⣴⣟⠿⢿⣼⣿⣏⣿⣄⡀
+     ⣼⡿⣿⢿⣿⣭⣧⣏⠿⢁⣼⣇⡄
+    ⣼⠿⡇⢹⣾⣿⢿⡿⠿⠾⣝⡻⢷⣕⣄⢀
+   ⣸⣧⣄⡤⢟⣵⠟⠉⠠ ⣠⣈⣥⣾⣿⣿⣿⣿⣗⡄
+  ⣴⣿⣿⣿⠁ ⡤ ⢤⣤⣤⣝⣿⣿⣿⣿⣿⣿⣿⡟⠁
+ ⢸⣏⣩⠟⠻⣧⣄⡙⠷⣄ ⢈⣿⣿⠛⠛⠛⠛⠋⠁
+⠐⡿⣋⡁⡀⠐⠌⠛⠷⣶⣾⠁⢐⠁⣿
+ ⠈⠉⠙⠛⠓⠶⢤⣀⣈⠻⣴⡈⢰⡟
+         ⠉⠓ ⠙⠘⠁
+SHEPHERD
+        printf '%s' "$reset"
     fi
+    heading '運行概況'
+    home_overview
 }
 
 home_menu() {
-    local deployed=$1 width=$2 i label wide_chars
-    local LC_ALL=C.UTF-8
-    local left=('一键安装 sing-box' '运行日志' '服务状态' '服务管理' '客户端与订阅')
-    local right=('网络与防火墙' '系统工具' 'TLS 证书检查' '配置体检')
-    if $deployed; then left[0]='部署概况'; fi
-    if (( width >= 64 )); then
-        printf '\n %s%s節點與服務%s%16s%s%s維護工具%s\n' "$bold" "$ink" "$reset" '' "$bold" "$ink" "$reset"
-        for i in "${!left[@]}"; do
-            label=${left[i]}
-            wide_chars=${label//[ -~]/}
-            printf ' %s%d%s  %s%s%s' "$accent" "$((i+1))" "$reset" "$ink" "$label" "$reset"
-            if (( i < ${#right[@]} )); then
-                printf '%*s%s%d%s  %s%s%s' "$((23 - ${#label} - ${#wide_chars}))" '' "$accent" "$((i+6))" "$reset" "$ink" "${right[i]}" "$reset"
-            fi
-            printf '\n'
-        done
-    else
-        heading '節點與服務'
-        for i in "${!left[@]}"; do option "$((i+1))" "${left[i]}"; done
-        heading '維護工具'
-        for i in "${!right[@]}"; do option "$((i+6))" "${right[i]}"; done
-    fi
+    local deployed=$1
+    heading '節點與服務'
+    if $deployed; then option 1 '部署概況' "$accent"; else option 1 '一鍵安裝 sing-box' "$accent"; fi
+    option 2 '執行日誌'
+    option 3 '服務狀態'
+    option 4 '服務管理'
+    option 5 '客戶端與訂閱'
+    heading '維護工具'
+    option 6 '網路與防火牆'
+    option 7 '系統工具'
+    option 8 'TLS 憑證檢查'
+    option 9 '設定檢查'
     printf '\n'
-    option 0 '退出'
+    option 0 '退出' "$muted"
     printf '\n'
 }
 
@@ -876,7 +859,7 @@ while true; do
     home_banner "$width"
     deployed=false
     if five_deployed; then deployed=true; fi
-    home_menu "$deployed" "$width"
+    home_menu "$deployed"
     choose '0 退出'
     case "$selection" in
         1)

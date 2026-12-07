@@ -1374,11 +1374,11 @@ five_summary() {
             printf ' TLS 证书     %s已过期%s\n' "$red" "$reset"
         else
             days=$(( (expiry - now + 86399) / 86400 ))
-            if (( days <= 14 )); then cert_color=$yellow; fi
+            if (( days <= 14 )); then cert_color=$yellow; else cert_color=$green; fi
             printf ' TLS 证书     %s距到期约 %s 天%s\n' "$cert_color" "$days" "$reset"
         fi
     else
-        echo ' TLS 证书     无法读取有效期'
+        printf ' TLS 证书     %s无法读取有效期%s\n' "$yellow" "$reset"
     fi
 
     block=''
@@ -1391,21 +1391,21 @@ five_summary() {
         handshake=$(jq -r '.inbounds[] | select(.type=="vless") | .tls.reality.handshake.server' "$config")
         if fixed_subscription_block "$block"; then
             if [[ $brief == --brief ]]; then
-                printf ' HTTPS 订阅   已发布（固定入口）\n'
+                printf ' HTTPS 订阅   %s已发布（固定入口）%s\n' "$green" "$reset"
             else
-                printf ' HTTPS 订阅   已发布 · TCP 8443（固定入口）\n'
+                printf ' HTTPS 订阅   %s已发布 · TCP 8443（固定入口）%s\n' "$green" "$reset"
             fi
         elif [[ $handshake == 127.0.0.1 ]]; then
             if [[ $brief == --brief ]]; then
-                printf ' HTTPS 订阅   已发布\n'
+                printf ' HTTPS 订阅   %s已发布%s\n' "$green" "$reset"
             else
-                printf ' HTTPS 订阅   已发布 · TCP %s\n' "$port"
+                printf ' HTTPS 订阅   %s已发布 · TCP %s%s\n' "$green" "$port" "$reset"
             fi
         else
-            echo ' HTTPS 订阅   固定入口未启用'
+            printf ' HTTPS 订阅   %s固定入口未启用%s\n' "${yellow:-}" "$reset"
         fi
     else
-        echo ' HTTPS 订阅   未发布'
+        printf ' HTTPS 订阅   %s未发布%s\n' "${muted:-}" "$reset"
     fi
 }
 

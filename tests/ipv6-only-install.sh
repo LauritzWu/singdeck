@@ -60,7 +60,7 @@ open_installer() {
 set timeout 180
 spawn bash /tmp/install
 expect {
-    -exact "0 退出]：" { send "0\r" }
+    -re {\n 0  [^\r\n]+\r?\n} { send "0\r" }
     timeout { exit 124 }
     eof { exit 1 }
 }

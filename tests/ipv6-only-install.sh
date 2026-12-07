@@ -51,7 +51,7 @@ docker exec -i "$box" bash -se <<'GUEST'
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o APT::Update::Error-Mode=any update
-apt-get install -y --no-install-recommends curl ca-certificates expect
+apt-get install -y --no-install-recommends curl ca-certificates expect systemd
 if curl --noproxy '*' -4fsS --connect-timeout 2 --max-time 4 https://raw.githubusercontent.com/; then exit 1; fi
 command -v qrencode && exit 1
 # 第一次安裝走 README 的原始指令並補齊依賴。

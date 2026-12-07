@@ -2,17 +2,17 @@
 
 面向个人 VPS 的 sing-box 管理工具。使用官方 APT 版 sing-box，提供五协议安装向导，支持选择 IPv4 或 IPv6 节点地址，并可发布带密码的 HTTPS 订阅。
 
-## 一鍵安裝（含純 IPv6 支援）
+## 一鍵安裝 v1.5.4
 
-在 VPS 的 root Bash 工作階段執行以下指令，需已安裝 curl。安裝入口、管理腳本、客戶端範本及模組均固定使用同一個提交。安裝後執行 `sd` 開啟選單。
+在 VPS 的 root Bash 工作階段執行以下指令，需已安裝 curl。安裝入口、管理腳本、客戶端範本及模組均固定使用同一個提交。下載會使用系統可用的 IPv4 或 IPv6。安裝後執行 `sd` 開啟選單。
 
 ```bash
-revision=7ae036eb954d9e6f3cd8158147369b07705159fb
+revision=26afb70289234a6780eacef749a29ef0b72d98b6
 s=$(curl -fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") &&
   bash -c "$s" -- "$revision"
 ```
 
-首次部署可選擇「1 一键安装 sing-box」或直接按 Enter。已有部署執行上述指令即可更新管理入口並保留現有節點。[上一個正式版 v1.5.3 的發行說明](https://github.com/LauritzWu/singdeck/releases/tag/v1.5.3)。
+首次部署可選擇「1 一键安装 sing-box」或直接按 Enter。已有部署執行上述指令即可更新管理入口並保留現有節點。[v1.5.4 發行說明](https://github.com/LauritzWu/singdeck/releases/tag/v1.5.4)。
 
 ### 本地管理与终端菜单
 

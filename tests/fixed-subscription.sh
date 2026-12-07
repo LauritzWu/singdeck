@@ -29,9 +29,8 @@ cat >"$test_dir/config.json" <<'JSON'
 JSON
 for label in "${kinds[@]}" all; do
     printf '%s\n' "$label" >>"$test_dir/profiles/links.txt"
-    for ext in json sub; do
-        printf '%s\n' "$label" >"$test_dir/profiles/$label.$ext"
-    done
+    printf '{"name":"%s"}\n' "$label" >"$test_dir/profiles/$label.json"
+    printf '%s\n' "$label" | base64 >"$test_dir/profiles/$label.sub"
 done
 sed -i '$d' "$test_dir/profiles/links.txt"
 
@@ -53,9 +52,38 @@ grep -Fq 'https://node.example:4443/profiles/five/all.sub' "$test_dir/legacy"
 [[ ! -e $test_dir/fw-open ]]
 if fixed_subscription_block "$(site_block node.example)"; then exit 1; fi
 
+# Start with a populated directory, as on upgrades from v1.5.2.
+live="$profiles/five"
+printf 'preserve\n' >"$live/custom.txt"
+before=$(sha256sum "$live"/*)
+old_inode=$(stat -c %i "$live")
+for label in "${kinds[@]}" all; do
+    printf '{"changed":"%s"}\n' "$label" >"$test_dir/profiles/$label.json"
+    printf 'changed %s\n' "$label" | base64 >"$test_dir/profiles/$label.sub"
+done
+if (
+    scratch=$(mktemp -d "$test_dir/failure.XXXXXX")
+    trap cleanup EXIT
+    fw_rollback() { :; }
+    writes=0
+    put() {
+        [[ $(sha256sum "$live"/*) == "$before" ]] || exit 91
+        writes=$((writes + 1))
+        if (( writes == 6 )); then touch "$test_dir/failed-sixth"; return 1; fi
+        cat >"$1"
+    }
+    five_share --publish
+) >/dev/null; then exit 1; fi
+[[ -f $test_dir/failed-sixth && $(sha256sum "$live"/*) == "$before" ]]
+[[ $(stat -c %i "$live") == "$old_inode" && ! -e $profiles/.singdeck-batch/next ]]
+
 five_share --publish --fixed >"$test_dir/fixed"
 grep -Fq 'https://node.example:8443/profiles/five/all.sub' "$test_dir/fixed"
 grep -Fq 'https://node.example:4443/profiles/five/all.sub' "$test_dir/fixed"
+[[ $(stat -c %i "$live") != "$old_inode" && $(cat "$live/custom.txt") == preserve ]]
+for label in "${kinds[@]}" all; do
+    for ext in json sub; do cmp "$live/$label.$ext" "$test_dir/profiles/$label.$ext"; done
+done
 fixed_subscription_block "$(site_block node.example)"
 grep -Fq 'bind 127.0.0.1' <<<"$(site_block other.example)"
 

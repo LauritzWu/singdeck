@@ -122,6 +122,7 @@ grep -Fq "https://$domain:4443$prefix/all.sub" "$test_dir/legacy"
 
 # Force a post-reload failure to exercise the reverse listener migration.
 cp "$caddyfile" "$test_dir/loopback.Caddyfile"
+old_batch=$(stat -c %i "$profiles/five")
 if (
     trap cleanup EXIT
     fw_commit() { return 1; }
@@ -132,6 +133,7 @@ if (
     exit 1
 fi
 cmp "$test_dir/loopback.Caddyfile" "$caddyfile"
+[[ $(stat -c %i "$profiles/five") == "$old_batch" ]]
 auth_checks "$loopback"
 if request "$secondary" / >/dev/null 2>&1; then
     echo 'The fixed listener remained reachable after rollback' >&2

@@ -1134,7 +1134,9 @@ share_picker() {
         for i in "${!aliases[@]}"; do
             printf ' %s%d%s  %s\n' "$accent" "$((i+1))" "$reset" "${aliases[i]}"
         done
-        printf ' %s6%s  複製全部連結\n %s0%s  返回\n' "$accent" "$reset" "$accent" "$reset"
+        printf ' %s6%s  複製全部連結\n' "$accent" "$reset"
+        if [[ -n $base ]]; then printf ' %s7%s  聚合訂閱 QR Code\n' "$accent" "$reset"; fi
+        printf ' %s0%s  返回\n' "$accent" "$reset"
         IFS= read -r -p '選擇節點 [Enter 返回]：' selection || return 0
         case "$selection" in
             0|'') return 0 ;;
@@ -1147,7 +1149,8 @@ share_picker() {
                     printf '訂閱      '; print_link "$base/${kinds[i]}.sub"
                     printf 'sing-box  '; print_link "$base/${kinds[i]}.json"
                 fi ;;
-            *) printf '請輸入 0–6。\n' >&2 ;;
+            7) if [[ -n $base ]]; then show_qr "$base/all.sub"; else echo '請選擇清單中的編號。'; fi ;;
+            *) printf '請選擇清單中的編號。\n' >&2 ;;
         esac
     done
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "Offline menu assertion failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
@@ -64,7 +65,7 @@ NO_COLOR='' TERM=xterm-256color COLORTERM='' JC_THEME=dark run_menu 48 0 >"$test
 grep -Fq $'\033[38;5;254m服务状态' "$test_dir/colored"
 grep -Fq $'\033[0m\033[38;5;254m' "$test_dir/colored"
 grep -Fq $'\033[38;5;173m3' "$test_dir/colored"
-grep -Fq $'\033[38;5;248m' "$test_dir/colored"
+grep -Fq $'\033[38;5;249m' "$test_dir/colored"
 
 NO_COLOR='' TERM=xterm-256color COLORTERM=truecolor JC_THEME=dark run_menu 96 0 >"$test_dir/dark"
 grep -Fq $'\033[38;2;224;229;240m' "$test_dir/dark"

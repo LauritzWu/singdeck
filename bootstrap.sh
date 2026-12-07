@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-a9a7de7b86d17d6a3257e318b49360f9658606228e80ccd1f19ad1cf87241567  manager.sh
+b4f37b7b96d5b0dd0b58984448a67067c6e09061a507cbf1710238241d7f1e2e  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
@@ -838,7 +838,7 @@ home_menu() {
     local right=('网络与防火墙' '系统工具' 'TLS 证书检查' '配置体检')
     if $deployed; then left[0]='部署概况'; fi
     if (( width >= 64 )); then
-        printf '\n %s%s節點與服務%s%18s%s%s維護工具%s\n' "$bold" "$ink" "$reset" '' "$bold" "$ink" "$reset"
+        printf '\n %s%s節點與服務%s%16s%s%s維護工具%s\n' "$bold" "$ink" "$reset" '' "$bold" "$ink" "$reset"
         for i in "${!left[@]}"; do
             label=${left[i]}
             wide_chars=${label//[ -~]/}

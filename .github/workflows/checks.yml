@@ -62,3 +62,19 @@ jobs:
             sudo apt-get install -y ufw
           fi
           sudo unshare --mount --net --propagation private bash tests/firewall-ufw.sh
+
+  ipv6-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and update on an IPv6-only Ubuntu client
+        run: |
+          if ! command -v socat >/dev/null || ! command -v dig >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y socat dnsutils
+          fi
+          sudo bash tests/ipv6-only-install.sh

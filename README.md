@@ -2,17 +2,17 @@
 
 面向个人 VPS 的 sing-box 管理工具。使用官方 APT 版 sing-box，提供五协议安装向导，支持选择 IPv4 或 IPv6 节点地址，并可发布带密码的 HTTPS 订阅。
 
-## 一鍵安裝 v1.5.3
+## 一鍵安裝（含純 IPv6 支援）
 
 在 VPS 的 root Bash 工作階段執行以下指令，需已安裝 curl。安裝入口、管理腳本、客戶端範本及模組均固定使用同一個提交。安裝後執行 `sd` 開啟選單。
 
 ```bash
-revision=1d84775430f57cd91b9d1e652ac7edfb9ee8dd08
-s=$(curl -4fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") &&
+revision=7ae036eb954d9e6f3cd8158147369b07705159fb
+s=$(curl -fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") &&
   bash -c "$s" -- "$revision"
 ```
 
-首次部署可選擇「1 一键安装 sing-box」或直接按 Enter。已有部署執行上述指令即可更新管理入口並保留現有節點。[v1.5.3 發行說明](https://github.com/LauritzWu/singdeck/releases/tag/v1.5.3)。
+首次部署可選擇「1 一键安装 sing-box」或直接按 Enter。已有部署執行上述指令即可更新管理入口並保留現有節點。[上一個正式版 v1.5.3 的發行說明](https://github.com/LauritzWu/singdeck/releases/tag/v1.5.3)。
 
 ### 本地管理与终端菜单
 
@@ -50,7 +50,7 @@ SingDeck 首页使用暖灰正文、陶土色强调和德牧侧脸。首页采�
 
 ## 新 VPS
 
-确认域名直指 VPS，公网 TCP 80 可用于 Caddy 签发和续期，随后选主菜单的「一键安装 sing-box」。每次安装选择一种节点地址。选择 IPv6 时，输入不带方括号的公网地址，并确认 VPS 和客户端都具备 IPv6 连通性。下载安装脚本和依赖仍需要 VPS 的 IPv4 出站。安装后按输出在云防火墙放行各协议对应的 TCP 或 UDP 端口。安装确认五个端口已监听后会自动启用开机自启。已有部署可在「服务管理」手动启用。命令行入口见 `bash duo.sh --help`。
+确认域名直指 VPS，公网 TCP 80 可用于 Caddy 签发和续期，随后选主菜单的「一键安装 sing-box」。每次安装选择一种节点地址。选择 IPv6 时，输入不带方括号的公网地址，并确认 VPS 和客户端都具备 IPv6 连通性。腳本、管理入口更新及 APT 下載會使用系統可用的 IPv4 或 IPv6。純 IPv6 主機請確認 DNS、系統套件鏡像、GitHub Raw 與 SagerNet 官方 APT 來源（含套件重新導向目的地）均可透過 IPv6 連線。若系統已設定 APT 強制使用 IPv4，請先調整該設定。安装后按输出在云防火墙放行各协议对应的 TCP 或 UDP 端口。安装确认五个端口已监听后会自动启用开机自启。已有部署可在「服务管理」手动启用。命令行入口见 `bash duo.sh --help`。
 
 ## 无自有域名模式（试用）
 
@@ -71,7 +71,7 @@ SingDeck 首页使用暖灰正文、陶土色强调和德牧侧脸。首页采�
 
 1. 运行 `sd`，选「服务状态」。检查五协议服务是否运行。再运行 `ss -lntup`，核对安装向导列出的端口是否在本机监听。
 2. 若本机已监听，从云服务商面板核对入站规则。REALITY、VMess 和 AnyTLS 用 TCP，Hysteria 2 和 TUIC 用 UDP。按安装向导显示的端口逐个检查。
-3. 若证书签发失败，检查域名 A 记录是否指向 VPS，公网 TCP 80 是否开放。运行 `journalctl -u caddy -n 50 --no-pager` 查看原因。若域名也有 AAAA 记录，确认对应 IPv6 的 TCP 80 同样可达。
+3. 若证书签发失败，檢查域名的 A 或 AAAA 記錄是否指向 VPS，公网 TCP 80 是否开放。运行 `journalctl -u caddy -n 50 --no-pager` 查看原因。若域名也有 AAAA 记录，确认对应 IPv6 的 TCP 80 同样可达。
 4. 若订阅下载失败，用浏览器打开菜单生成的 HTTPS 地址。匿名访问应要求认证。输入正确凭据后应能下载配置。分享排障信息前，删去节点链接、订阅密码和私钥。
 
 ## 来源与许可

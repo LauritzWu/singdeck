@@ -228,9 +228,12 @@ show_qr() { printf 'QR %s\n' "$1"; }
     picked=$(share_picker 'https://example.com/p' "${links[@]}" <<< $'3\n0')
     [[ $(grep -c '^QR ' <<<"$picked") == 1 && $picked == *'QR h'* && $picked == *'/hy2.sub'* ]]
     picked=$(share_picker '' "${links[@]}" <<< $'6\n0')
-    [[ $picked == *$'r\nv\nh\nt\na'* && $picked != *'QR '* ]]
+    [[ $picked == *$'r\nv\nh\nt\na'* ]]
+    if grep -q '^QR ' <<<"$picked"; then exit 1; fi
     picked=$(share_picker '' "${links[@]}" <<< '')
-    [[ $picked != *'QR '* ]]
+    if grep -q '^QR ' <<<"$picked"; then exit 1; fi
+    picked=$(share_picker 'https://example.com/p' "${links[@]}" <<< $'7\n0')
+    grep -Fxq 'QR https://example.com/p/all.sub' <<<"$picked"
 )
 output=$(five_share)
 [[ $output != *'insecure=1'* && $output == *"$dir/profiles/all.json"* ]]

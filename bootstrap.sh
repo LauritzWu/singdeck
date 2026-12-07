@@ -39,17 +39,17 @@ if ! $installed; then
     trap 'rm -rf -- "$dir"' EXIT
     mkdir "$dir/lib"
     for file in manager.sh client-template.json lib/firewall.sh lib/launcher.sh lib/ui.sh; do
-        curl -4 -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$source_url/$file" -o "$dir/$file"
+        curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$source_url/$file" -o "$dir/$file"
     done
     if [[ -f ${BASH_SOURCE[0]:-} ]]; then
         cp -- "${BASH_SOURCE[0]}" "$dir/bootstrap.sh"
     else
-        curl -4 -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$source_url/bootstrap.sh" -o "$dir/bootstrap.sh"
+        curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$source_url/bootstrap.sh" -o "$dir/bootstrap.sh"
     fi
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-3b32292d85dcbb8a99c0010f0490bfcb8e9519cfe0d7c6af7c73051ec81500ef  manager.sh
+9c66f558d44f39ed4963a385bdc8c116eaa86a2c97d793889b771ce970bff9e3  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
@@ -493,7 +493,7 @@ core_menu() {
         choose
         case "$selection" in
             0) return ;;
-            1) apt-get -o Acquire::ForceIPv4=true update && apt-cache policy sing-box || true ;;
+            1) apt-get update && apt-cache policy sing-box || true ;;
             3)
                 apt-cache madison sing-box || true
                 read -r -p '输入完整版本号（0 返回）：' version </dev/tty || return
@@ -530,8 +530,8 @@ init_tools() {
         command -v "$tool" >/dev/null || missing+=("$package")
     done
     if (( ${#missing[@]} )); then
-        apt-get -o Acquire::ForceIPv4=true update &&
-            apt-get -o Acquire::ForceIPv4=true install -y "${missing[@]}" || return 1
+        apt-get update &&
+            apt-get install -y "${missing[@]}" || return 1
     fi
     install_shortcut || printf '%s\n' '快捷命令安装未全部完成，仍可继续使用本次菜单。' >&2
 }
@@ -774,7 +774,7 @@ tools_menu() {
             6)
                 if duo uninstall; then
                     printf '\n%s\n' '如需装回本次运行的版本，请复制下面两行。' "revision=$revision" \
-                        's=$(curl -4fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") && bash -c "$s" -- "$revision"'
+                        's=$(curl -fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") && bash -c "$s" -- "$revision"'
                     exit 0
                 fi ;;
             *) echo '无效选项。' ;;

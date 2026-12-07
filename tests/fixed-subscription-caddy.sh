@@ -30,7 +30,7 @@ scratch="$test_dir/scratch"
 profiles="$test_dir/published"
 export XDG_DATA_HOME="$test_dir/data" XDG_CONFIG_HOME="$test_dir/config"
 export CURL_CA_BUNDLE="$test_dir/tls.crt"
-mkdir -p "$scratch" "$test_dir/profiles"
+mkdir -p "$scratch"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
     -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
     -keyout "$test_dir/tls.key" -out "$CURL_CA_BUNDLE" >"$test_dir/openssl.log" 2>&1
@@ -71,7 +71,7 @@ systemctl() {
 export XDG_CONFIG_HOME="$test_dir/settings"
 mkdir -p "$XDG_CONFIG_HOME/jc"
 printf '%s\n' '測試: "A" #1' >"$XDG_CONFIG_HOME/jc/region"
-five_deploy "$domain" 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61 >/dev/null
+(five_deploy "$domain" 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61) >/dev/null
 # The fixture runs as root. An extracted Caddy package has no installed
 # service account, so its published files use group root in this case.
 if ! getent group caddy >/dev/null; then

@@ -71,6 +71,8 @@ cp "$dir/profiles/"*.json "$dir/profiles/"*.sub "$profiles/five/"
 auth_required() { :; }
 profile_dir() { mkdir -p -- "$1"; }
 put() { cat >"$1"; }
+# 模擬已啟用 YAML 的固定入口，讓 IPv6 的換埠與換址也涵蓋這個檔案。
+render_mihomo "$dir/profiles/all.json" >"$profiles/five/all.yaml"
 change_five_port reality 28443
 grep -F "@[$ipv6]:28443?" "$dir/profiles/links.txt" >/dev/null
 jq -e '.inbounds[0].listen_port == 28443 and .inbounds[1].listen_port == 8444' "$dir/config.json" >/dev/null
@@ -114,6 +116,14 @@ jq -e '[.outbounds[] | select(has("server_port"))] |
     length == 5 and all(.[]; .server == "2606:4700::2")' "$profiles/five/all.json" >/dev/null
 base64 -d "$profiles/five/all.sub" | cmp - "$dir/profiles/links.txt"
 [[ $(sha256sum "$dir/config.json") == "$(head -n1 <<<"$before")" ]]
+python3 - "$profiles/five/all.yaml" <<'PY'
+import sys
+import yaml
+with open(sys.argv[1]) as f:
+    nodes = yaml.safe_load(f)["proxies"]
+assert [p["port"] for p in nodes] == [28443, 28444, 8445, 8446, 8447]
+assert all(p["server"] == "2606:4700::2" for p in nodes)
+PY
 caddyfile="$test_dir/Caddyfile"
 cat >"$caddyfile" <<'CADDY'
 example.com:8443 {

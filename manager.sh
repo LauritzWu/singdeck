@@ -22,7 +22,7 @@ node_types=(vless vmess hysteria2 tuic anytls)
 accent='' green='' yellow='' red='' reset=''
 fail() { printf '%s操作未完成：%s%s\n' "$red" "$*" "$reset" >&2; exit 1; }
 cfg() { printf '/etc/%s/config.json' "$1"; }
-fetch() { curl -4 -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$@"; }
+fetch() { curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$@"; }
 put() {
     local dest=$1 mode=$2 group=$3 temp
     temp=$(mktemp "$(dirname -- "$dest")/.duo.XXXXXX")
@@ -134,7 +134,6 @@ reload_site() {
 }
 packages() {
     local managed=false with_caddy=true version key=/etc/apt/keyrings/sagernet.asc source=/etc/apt/sources.list.d/sagernet.sources
-    local apt=(apt-get -o Acquire::ForceIPv4=true)
     local target=(sing-box)
     if [[ ${1:-} == --no-caddy ]]; then with_caddy=false; shift; fi
     if [[ ${1:-} == --restart-managed ]]; then managed=true; shift; fi
@@ -146,8 +145,8 @@ packages() {
     fi
     [[ ! -e $units/sing-box.service || -x $core ]] || fail '检测到旧同名服务，请先迁移'
     if $with_caddy && ! command -v caddy >/dev/null; then
-        "${apt[@]}" update
-        "${apt[@]}" install -y ca-certificates curl caddy
+        apt-get update
+        apt-get install -y ca-certificates curl caddy
     fi
     mkdir -p /etc/apt/keyrings
     if [[ ! -s $key ]]; then
@@ -164,11 +163,11 @@ Components: *
 Signed-By: /etc/apt/keyrings/sagernet.asc
 APT
     fi
-    "${apt[@]}" update
+    apt-get update
     if $managed && [[ -x $core ]]; then
         upgrade_managed "${target[@]}"
     else
-        "${apt[@]}" install -y "${target[@]}"
+        apt-get install -y "${target[@]}"
     fi
     "$core" version
 }
@@ -185,13 +184,12 @@ restart_managed() {
 upgrade_managed() {
     local installed service
     local saved=()
-    local apt=(apt-get -o Acquire::ForceIPv4=true)
     installed=$(dpkg-query -W -f='${Version}' sing-box) || fail '未找到已安装的 sing-box 软件包'
     dpkg-query -S "$core" >/dev/null || fail '当前内核由其他方式安装'
     if systemctl is-active --quiet sing-box; then
         fail '检测到独立的 sing-box 服务，请先安排其升级'
     fi
-    "${apt[@]}" -s install "$@" >/dev/null || fail '无法安装目标版本，当前版本仍在运行'
+    apt-get -s install "$@" >/dev/null || fail '无法安装目标版本，当前版本仍在运行'
     for service in sing-box-reality sing-box-hy2 "$five" "$legacy_five"; do
         [[ " ${upgrade_running[*]} " != *" $service "* ]] || continue
         if systemctl is-active --quiet "$service"; then
@@ -200,7 +198,7 @@ upgrade_managed() {
         fi
     done
 
-    (cd "$scratch" && "${apt[@]}" download "sing-box=$installed") ||
+    (cd "$scratch" && apt-get download "sing-box=$installed") ||
         fail '无法下载当前版本作为回退包，已取消切换'
     saved=("$scratch"/sing-box_*.deb)
     [[ ${#saved[@]} == 1 && -f ${saved[0]} &&
@@ -210,7 +208,7 @@ upgrade_managed() {
 
     upgrade_backup=${saved[0]}
     printf '正在切换 sing-box 版本，运行中的 JC 服务将短暂重启。\n'
-    NEEDRESTART_MODE=l "${apt[@]}" install -y "$@" || fail '安装失败，正在恢复原版本'
+    NEEDRESTART_MODE=l apt-get install -y "$@" || fail '安装失败，正在恢复原版本'
     for service in "${upgrade_running[@]}"; do
         check "$(cfg "$service")" || fail "$service 配置校验失败，正在恢复原版本"
     done

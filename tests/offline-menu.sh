@@ -46,6 +46,37 @@ if grep -Eq '完整解除安裝|IPv6' "$test_dir/wide" || grep -Fq $'\033[' "$te
     exit 1
 fi
 
+run_menu 96 $'9\n1\n0\n0' >"$test_dir/health"
+grep -Fq '9  部署健檢' "$test_dir/health"
+grep -Fq -- '----- 摘要結束 -----' "$test_dir/health"
+grep -Fq '待外部驗證' "$test_dir/health"
+# 驗證停止狀態下只有使用者選擇才讀日誌或啟動；摘要使用同一次檢查的安全欄位。
+{
+    declare -p test_dir
+    sed -n '/^deployment_health_menu() {$/,/^}$/p' bootstrap.sh
+    cat <<'BASH'
+five_service=sing-box-jc-five
+heading() { echo "$1"; }
+option() { echo "$1 $2"; }
+duo() {
+    if [[ $1 == five-control ]]; then
+        [[ $2 == start ]] && touch "$test_dir/started"
+        return
+    fi
+    printf 'VLESS-REALITY TCP：未監聽\t埠 32419\n'
+    if [[ ! -f $test_dir/started ]]; then echo '五協定服務：已停止或啟動失敗'; return 3; fi
+    echo '五協定服務：運行中'
+}
+journalctl() { echo 'local-log-canary'; }
+deployment_health_menu
+BASH
+} >"$test_dir/health-menu.sh"
+printf '3\n1\n4\n0\n' | timeout 15 script -qec "bash '$test_dir/health-menu.sh'" /dev/null >"$test_dir/stopped"
+grep -Fq 'local-log-canary' "$test_dir/stopped"
+grep -Fq '服務：運行中' "$test_dir/stopped"
+summary=$(sed -n '/^----- SingDeck 已遮蔽診斷摘要/,/^----- 摘要結束/p' "$test_dir/stopped")
+[[ $summary == *'VLESS-REALITY TCP：未監聽'* && $summary != *'32419'* && $summary != *'local-log-canary'* ]]
+
 run_menu 96 $'2\n0\n7\n0\n0' >"$test_dir/tools"
 [[ $(grep -Fc '⣴⣦' "$test_dir/tools") == 1 ]]
 [[ $(grep -Fc 'build 1111111' "$test_dir/tools") == 3 ]]

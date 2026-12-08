@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-ca7d5d1bb6359d08c87ea6517930f7cb8c218f3da4b4b53a7f7259e1aa455fb2  manager.sh
+cd9bb7027b642cc0ba9a950dd03e5e7091242e57c33c90276d8c6f83e9d16f27  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
 be1ef357a808c5f4490c82f2292501528fcd7e23cccc82169453638de2c58645  lib/launcher.sh
@@ -718,6 +718,43 @@ status_menu() {
     done
 }
 
+deployment_health_menu() {
+    local snapshot status selection mode='' line
+    while true; do
+        heading '部署健檢'
+        status=0
+        if [[ -n $mode ]]; then snapshot=$(duo five-health --login) || status=$?
+        else snapshot=$(duo five-health) || status=$?; fi
+        if [[ $status != 0 && $status != 3 ]]; then
+            echo '健檢未能完成。'; pause_menu; return
+        fi
+        printf '%s\n' "$snapshot"
+        while true; do
+            option 1 '顯示可複製的已遮蔽摘要'
+            option 2 '輸入訂閱密碼並重新驗證下載'
+            if [[ $status == 3 ]]; then
+                option 3 '查看最近 50 筆服務日誌（僅本機）'
+                option 4 '啟動五協定服務並重新健檢'
+            fi
+            option 0 '返回主選單'
+            IFS= read -r -p '輸入編號 [Enter 返回]：' selection </dev/tty || return 0
+            case "$selection" in
+                0|'') return 0 ;;
+                1)
+                    printf '\n----- SingDeck 已遮蔽診斷摘要 -----\n'
+                    while IFS= read -r line; do printf '%s\n' "${line%%$'\t'*}"; done <<<"$snapshot"
+                    printf '%s\n\n' '----- 摘要結束 -----' ;;
+                2) mode=--login; break ;;
+                3) if [[ $status == 3 ]]; then journalctl -u "$five_service.service" -n 50 --no-pager || true
+                   else echo '無效選項。'; fi ;;
+                4) if [[ $status == 3 ]]; then duo five-control start || true; mode=''; break
+                   else echo '無效選項。'; fi ;;
+                *) echo '無效選項。' ;;
+            esac
+        done
+    done
+}
+
 service_menu() {
     local selection kind port verb command
     local port_kinds=(reality vmess hy2 tuic anytls)
@@ -919,7 +956,7 @@ home_menu() {
     option 6 '網路與防火牆'
     option 7 '系統工具'
     option 8 'TLS 憑證檢查'
-    option 9 '設定檢查'
+    option 9 '部署健檢'
     printf '\n'
     option 0 '退出' "$muted"
     printf '\n'
@@ -959,7 +996,7 @@ while true; do
         6) firewall_menu ;;
         7) tools_menu ;;
         8) heading 'TLS 憑證檢查'; duo five-certificate || true; pause_menu ;;
-        9) heading '設定檢查'; duo five-check || true; pause_menu ;;
+        9) deployment_health_menu ;;
         0) exit 0 ;;
         *) printf '%s\n' '無效選項。' >&2 ;;
     esac

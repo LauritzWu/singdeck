@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-9ef88bd9e41503c32cf929a6dad387e4860cf15ddb7e9ad3a9972a1628fce2a4  manager.sh
+ca7d5d1bb6359d08c87ea6517930f7cb8c218f3da4b4b53a7f7259e1aa455fb2  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
 be1ef357a808c5f4490c82f2292501528fcd7e23cccc82169453638de2c58645  lib/launcher.sh
@@ -424,6 +424,7 @@ client_menu() {
             option 5 'v2rayN 相容連結與二維碼（自籤模式）'
         elif [[ -s /etc/$five_service/config.json ]]; then
             option 6 '啟用固定 HTTPS 訂閱入口（含 Mihomo YAML，TCP 8443）'
+            option 7 '啟用雙棧 Mihomo 訂閱（IPv4 與 IPv6）'
         fi
         choose
         case "$selection" in
@@ -437,6 +438,14 @@ client_menu() {
             4) address_menu ;;
             5) duo five-share --v2rayn || true ;;
             6) duo five-share --publish --fixed || echo '固定入口未啟用，請檢查上方資訊。' ;;
+            7)
+                local primary other
+                primary=$(jq -er '[.outbounds[] | select(has("server_port")) | .server] | unique | select(length==1) | .[0]' \
+                    "/etc/$five_service/profiles/all.json") || { echo '請先完成節點部署。'; continue; }
+                printf '目前主要節點位址：%s\n' "$primary"
+                if [[ $primary == *:* ]]; then other=IPv4; else other=IPv6; fi
+                read -r -p "另一個公網 $other 位址（0 返回）：" other </dev/tty || return
+                [[ $other == 0 ]] || duo five-dual "$other" || true ;;
             *) echo '無效選項。' ;;
         esac
     done

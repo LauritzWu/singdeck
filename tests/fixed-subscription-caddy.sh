@@ -26,6 +26,8 @@ secondary=198.51.100.2
 prefix=/profiles/five
 ip link set lo up
 ip address add "$secondary/32" dev lo
+# 以下位址僅存在於本次測試的私有網路命名空間。
+for v4 in 1.1.1.1 1.0.0.1 1.0.0.2; do ip address add "$v4/32" dev lo; done
 
 caddyfile="$test_dir/Caddyfile"
 scratch="$test_dir/scratch"
@@ -221,7 +223,7 @@ enable_dual_profiles "$v6" <<<n
 enable_dual_profiles "$v6" <<<y
 dual_listeners_ready "$(cfg "$five")"
 verify_dual() {
-    verify_yaml "$prefix/ipv4.yaml" "$expected_host"
+    verify_yaml "$prefix/ipv4.yaml" "$expected_host" "$expected_host"
     verify_yaml "$prefix/ipv6.yaml" "$v6" "[$v6]"
 }
 for family in 4 6; do

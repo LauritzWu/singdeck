@@ -622,6 +622,7 @@ publish_profile_batch() {
     fi
     if [[ -n $v4 ]]; then
         enable_yaml=true
+        ip -4 route get "$v4" >/dev/null 2>&1 || fail 'VPS 缺少 IPv4 路由，未發布雙棧訂閱'
         dual_listeners_ready "$(cfg "$five")" || fail '未確認五個埠均由 sing-box 雙棧監聽，未發布訂閱'
     fi
     if [[ $enable_yaml == true || -f $live/all.yaml ]]; then

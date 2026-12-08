@@ -13,6 +13,8 @@ finish_test() {
     if (( status != 0 )) && [[ -r $test_dir/caddy.log ]]; then
         cat "$test_dir/caddy.log" >&2
     fi
+    if [[ -s $test_dir/core.pid ]]; then kill "$(cat "$test_dir/core.pid")" 2>/dev/null || true; fi
+    if (( status != 0 )); then tail -20 "$test_dir/core.log" >&2 || true; fi
     rm -rf -- "$test_dir"
     return "$status"
 }
@@ -56,17 +58,28 @@ units="$test_dir/units"
 mkdir "$units"
 cfg() { printf '%s/node/config.json' "$test_dir"; }
 preflight() { cert="$CURL_CA_BUNDLE"; }
-reality_keys() {
-    private=test-only
-    public=Oe8s2LBVDVkxdCtRlMNMpjTmDz3kAfTjwB6T6yXU3kQ
-}
+core=$(command -v sing-box)
 check() { jq -e 'type == "object"' "$1" >/dev/null; }
-socket_ready() { :; }
 show_qr() { print_link "$1"; }
+# 隔離的網路命名空間沒有 systemd。使用真實的 sing-box，僅代管行程生命週期。
 systemctl() {
-    if [[ $1 == reload && $2 == caddy ]]; then
-        caddy reload --config "$caddyfile" --adapter caddyfile
-    fi
+    case "$1" in
+        reload) caddy reload --config "$caddyfile" --adapter caddyfile ;;
+        show) cat "$test_dir/core.pid" ;;
+        is-active) kill -0 "$(cat "$test_dir/core.pid")" ;;
+        restart|start)
+            if [[ -s $test_dir/core.pid ]]; then
+                local old
+                old=$(cat "$test_dir/core.pid")
+                kill "$old" || return 1
+                for ((attempt=0; attempt<100; attempt++)); do
+                    [[ -e /proc/$old/exe ]] || break
+                    sleep .05
+                done
+            fi
+            "$core" run -c "$(cfg "$five")" >>"$test_dir/core.log" 2>&1 </dev/null &
+            echo "$!" >"$test_dir/core.pid" ;;
+    esac
 }
 export XDG_CONFIG_HOME="$test_dir/settings"
 mkdir -p "$XDG_CONFIG_HOME/jc"
@@ -155,12 +168,12 @@ for creds in '' 'lax:wrong'; do
     if [[ -n $creds ]]; then args=(-u "$creds"); fi
     [[ $(request "$secondary" "$yaml_url" "${args[@]}" -o /dev/null -w '%{http_code}') == 401 ]]
 done
-fetch_yaml() { request "$secondary" "$yaml_url" -f -u "lax:$password" -o "$test_dir/nodes.yaml"; }
 expected_host=1.1.1.1
 expected_reality_port=4443
 verify_yaml() {
-    fetch_yaml
-    python3 - "$test_dir/nodes.yaml" "$test_dir/node/profiles/all.json" "$expected_host" "$expected_reality_port" <<'PY'
+    local path=${1:-$yaml_url} host=${2:-$expected_host} address=${3:-$secondary}
+    request "$address" "$path" -f -u "lax:$password" -o "$test_dir/nodes.yaml"
+    python3 - "$test_dir/nodes.yaml" "$test_dir/node/profiles/all.json" "$host" "$expected_reality_port" <<'PY'
 import json
 import sys
 import yaml
@@ -185,7 +198,7 @@ for members in (manual["proxies"][:-1], automatic["proxies"]):
     assert {p["type"]: p["port"] for p in resolved} == expected_ports
     assert all(p["server"] == sys.argv[3] for p in resolved)
 for p, n in zip(proxies, nodes):
-    assert (p["name"], p["type"], p["port"], p["server"]) == (n["tag"], n["type"], n["server_port"], n["server"])
+    assert (p["name"], p["type"], p["port"]) == (n["tag"], n["type"], n["server_port"])
     assert p["skip-cert-verify"] is False
     assert p.get("sni", p.get("servername")) == n["tls"]["server_name"]
     for key in ("password", "uuid"):
@@ -200,11 +213,35 @@ PY
 
 verify_yaml
 [[ $(stat -c %a "$profiles/five/all.yaml") == 640 ]]
+v6=2606:4700::101
+ip -6 address add "$v6/128" dev lo nodad
+if dual_listeners_ready "$(cfg "$five")" 2>/dev/null; then exit 1; fi
+enable_dual_profiles "$v6" <<<n
+[[ ! -e $profiles/five/ipv4.yaml && ! -e $profiles/five/ipv6.yaml ]]
+enable_dual_profiles "$v6" <<<y
+dual_listeners_ready "$(cfg "$five")"
+verify_dual() {
+    verify_yaml "$prefix/ipv4.yaml" "$expected_host"
+    verify_yaml "$prefix/ipv6.yaml" "$v6" "[$v6]"
+}
+for family in 4 6; do
+    for address in "$secondary" "[$v6]"; do
+        [[ $(request "$address" "$prefix/ipv$family.yaml" -o /dev/null -w '%{http_code}') == 401 ]]
+        [[ $(request "$address" "$prefix/ipv$family.yaml" -u lax:wrong -o /dev/null -w '%{http_code}') == 401 ]]
+    done
+done
+verify_dual
 change_five_port reality 5443
 expected_reality_port=5443
+verify_dual
 verify_yaml
 change_five_address 1.0.0.1 <<<y
 expected_host=1.0.0.1
+verify_dual
+v6=2606:4700::102
+ip -6 address add "$v6/128" dev lo nodad
+change_five_address "$v6" <<<y
+verify_dual
 verify_yaml
 cp "$test_dir/nodes.yaml" "$test_dir/last-good"
 if (
@@ -243,6 +280,7 @@ for scope in uuid hy2 tuic anytls all; do
             request "$secondary" "$prefix/$label.$ext" -f -u "lax:$password" | cmp - "$test_dir/node/profiles/$label.$ext"
         done
     done
+    verify_dual
     verify_yaml
     [[ ! -e $test_dir/node/credential-rotation.pending ]]
 done

@@ -257,7 +257,7 @@ uninstall() {
     if [[ -d $profiles && ! -L $profiles ]]; then
         if managed_batch_workspace; then dirs+=("$profiles/.singdeck-batch"); fi
         if [[ -d $profiles/five && ! -L $profiles/five ]]; then
-            files+=("$profiles/five/all.yaml")
+            files+=("$profiles/five/all.yaml" "$profiles/five/ipv4.yaml" "$profiles/five/ipv6.yaml")
             for kind in "${kinds[@]}" all; do
                 for ext in json sub; do files+=("$profiles/five/$kind.$ext"); done
             done
@@ -539,7 +539,7 @@ PY
 
 render_mihomo() {
     # @json 會對節點名稱、密碼及 WS 路徑加引號，避免內容改變 YAML 結構。
-    jq -er '
+    jq -er --arg address "${2:-}" '
         def text: if type == "string" and length > 0 then . else error("缺少節點欄位") end;
         def port: if type == "number" and floor == . and . >= 1 and . <= 65535
                   then . else error("節點連線埠無效") end;
@@ -560,7 +560,7 @@ render_mihomo() {
              elif .type == "tuic" then {uuid:(.uuid|text), password:(.password|text), sni:$sni, alpn:.tls.alpn}
              elif .type == "hysteria2" or .type == "anytls" then {password:(.password|text), sni:$sni}
              else error("無法轉換此節點") end);
-        [.outbounds[] | select(has("server_port")) | proxy] as $nodes |
+        [.outbounds[] | select(has("server_port")) | proxy | if $address != "" then .server=$address else . end] as $nodes |
         ($nodes | map(.name)) as $names |
         "自動選擇" as $auto |
         if ($nodes | map(.type) | sort) != ["anytls","hysteria2","tuic","vless","vmess"]
@@ -577,9 +577,53 @@ render_mihomo() {
     ' "$1"
 }
 
+dual_profiles_exist() {
+    [[ -e $profiles/five/ipv4.yaml || -e $profiles/five/ipv6.yaml ]]
+}
+
+# 位址隨訂閱目錄一起交換及回退，避免另存狀態造成半套更新。
+published_family_address() {
+    local family=$1 marker address
+    marker="# SingDeck IPv$family "
+    IFS= read -r address <"$profiles/five/ipv$family.yaml" || return 1
+    [[ $address == "$marker"* ]] || return 1
+    address=${address#"$marker"}
+    if [[ $family == 4 ]]; then valid_ip "$address"; else [[ $address == *:* ]] && valid_node_address "$address" || return 1; fi
+    printf '%s\n' "$address"
+}
+
+dual_listeners_ready() {
+    local config=$1 pid port proto flag rows
+    pid=$(systemctl show -p MainPID --value "$five") || return 1
+    [[ $pid =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/exe") == "$core" ]] || return 1
+    local sockets
+    sockets=$(jq -er '.inbounds | if (map(.type)|sort) == ["anytls","hysteria2","tuic","vless","vmess"]
+        and all(.[]; .listen == "::") then .[] |
+        [.listen_port, (if (.type=="hysteria2" or .type=="tuic") then "udp" else "tcp" end)] | @tsv
+        else error("五協定設定未使用雙棧監聽") end' "$config") || return 1
+    while read -r port proto; do
+        flag=-lntpe
+        if [[ $proto == udp ]]; then flag=-lnupe; fi
+        rows=$(ss -H -6 "$flag" "( sport = :$port )") || return 1
+        awk -v pid="$pid" -v p="$port" '
+            ($4 == "*:"p || $4 == "[::]:"p) && index($0,"pid="pid",") && / v6only:0( |$)/ {ok=1}
+            END {exit !ok}' <<<"$rows" || return 1
+    done <<<"$sockets"
+}
+
 publish_profile_batch() {
     local source=$1 domain=$2 enable_yaml=$3 work="$profiles/.singdeck-batch" live="$profiles/five" name
     shift 3
+    local v4='' v6='' family address
+    if [[ ${1:-} == --dual ]]; then
+        v4=$2; v6=$3; shift 3
+    elif dual_profiles_exist; then
+        v4=$(published_family_address 4) && v6=$(published_family_address 6) || fail '雙棧訂閱位址不完整，未切換批次'
+    fi
+    if [[ -n $v4 ]]; then
+        enable_yaml=true
+        dual_listeners_ready "$(cfg "$five")" || fail '未確認五個埠均由 sing-box 雙棧監聽，未發布訂閱'
+    fi
     if [[ $enable_yaml == true || -f $live/all.yaml ]]; then
         valid_domain "$domain"
         auth_required "$domain" /profiles/five/all.yaml
@@ -610,6 +654,16 @@ publish_profile_batch() {
     done
     if [[ $enable_yaml == true ]]; then
         put "$publish_stage/all.yaml" 640 caddy <"$scratch/all.yaml" || fail '無法寫入 Mihomo 訂閱'
+    fi
+    if [[ -n $v4 ]]; then
+        for family in 4 6; do
+            name="ipv$family.yaml"
+            auth_required "$domain" "/profiles/five/$name"
+            if [[ $family == 4 ]]; then address=$v4; else address=$v6; fi
+            printf '# SingDeck IPv%s %s\n' "$family" "$address" >"$scratch/$name" &&
+                render_mihomo "$source/all.json" "$address" >>"$scratch/$name" &&
+                put "$publish_stage/$name" 640 caddy <"$scratch/$name" || fail "無法產生 IPv$family 訂閱"
+        done
     fi
     publish_inode=$(stat -c '%d:%i' -- "$publish_stage") || fail '無法識別訂閱批次'
     exchange_profile_dirs "$publish_stage" "$live" || fail '無法切換訂閱批次，請檢查 Python 3 與檔案系統'
@@ -1176,9 +1230,49 @@ change_five_port() {
     fi
 }
 
+enable_dual_profiles() {
+    local other=$1 config dir domain primary v4 v6 backup
+    config=$(cfg "$five"); dir="${config%/*}/profiles"
+    domain=$(jq -er '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$config") ||
+        fail '雙棧 HTTPS 訂閱需要自有域名'
+    valid_domain "$domain"
+    fixed_subscription_block "$(site_block "$domain")" && [[ -s $profiles/five/all.yaml ]] ||
+        fail '請先在「客戶端與訂閱」選 6 啟用固定 HTTPS 入口'
+    systemctl is-active --quiet "$five" || fail '請先啟動五協定服務'
+    primary=$(jq -er '[.outbounds[] | select(has("server_port")) | .server] | unique |
+        if length==1 then .[0] else error("節點位址不一致") end' "$dir/all.json") || fail '無法讀取主要位址'
+    if [[ $primary == *:* ]]; then v6=$primary; v4=$other; else v4=$primary; v6=$other; fi
+    valid_ip "$v4"
+    [[ $v6 == *:* ]] || fail '請輸入與目前節點不同位址族的公網位址'
+    valid_node_address "$v6"
+    jq -e '.inbounds | length==5 and all(.[]; .listen=="0.0.0.0" or .listen=="::")' "$config" >/dev/null ||
+        fail '現有節點使用自訂監聽，請先核對設定'
+    printf 'IPv4 節點：%s\nIPv6 節點：%s\n' "$v4" "$v6"
+    echo '將開放五個既有埠的雙棧監聽；若需要調整監聽，服務會短暫重啟。請核對兩族的雲端防火牆與 DNS。'
+    jc_confirm '確認啟用或更新雙棧訂閱？' N || { echo '已取消。'; return 0; }
+    local status
+    status=$(curl --noproxy '*' --max-time 8 --resolve "$domain:8443:[::1]" -sS -o /dev/null -w '%{http_code}' \
+        "https://$domain:8443/profiles/five/all.yaml") && [[ $status == 401 ]] ||
+        fail '固定 HTTPS 入口未能透過 IPv6 驗證憑證與訂閱認證'
+    if ! dual_listeners_ready "$config" 2>/dev/null; then
+        jq '.inbounds[].listen = "::"' "$config" >"$scratch/dual-config.json"
+        check "$scratch/dual-config.json" || fail '雙棧服務設定無效'
+        backup=$(mktemp -d "${config%/*}/listen-before.XXXXXX")
+        private_put "$backup/0" <"$config" || fail '無法備份監聽設定'
+        printf '%s\n' "$config" >"$backup/paths"
+        port_paths=("$config"); port_backup=$backup
+        private_put "$config" <"$scratch/dual-config.json" && restart_managed "$five" || fail '切換雙棧監聽失敗，正在回退'
+    fi
+    publish_profile_batch "$dir" "$domain" true --dual "$v4" "$v6"
+    port_backup='' publish_inode=''
+    finish_profile_batch 0
+    printf 'IPv4 訂閱：https://%s:8443/profiles/five/ipv4.yaml\nIPv6 訂閱：https://%s:8443/profiles/five/ipv6.yaml\n' "$domain" "$domain"
+}
+
 change_five_address() {
     local requested=$1 config dir old host bind domain uri old_uri label ext i link authority file scheme
-    local links=() files=() published=()
+    local links=() files=() published=() dual_args=()
+    local primary v4 v6
     config=$(cfg "$five")
     dir="$(dirname -- "$config")/profiles"
     [[ -s $config && -s $dir/all.json ]] || fail '請先完成五協議安裝'
@@ -1189,16 +1283,34 @@ change_five_address() {
         --ipv4|--ipv6) host=$(detect_public_address "${requested: -1}") || exit 1 ;;
     esac
     valid_node_address "$host"
+    primary=$old
+    if dual_profiles_exist; then
+        v4=$(published_family_address 4) && v6=$(published_family_address 6) || fail '無法讀取雙棧訂閱位址'
+        if [[ $host == *:* ]]; then old=$v6; v6=$host; else old=$v4; v4=$host; fi
+        dual_args=(--dual "$v4" "$v6")
+    fi
     if [[ $host == "$old" ]]; then printf '節點已使用 %s。\n' "$host"; return; fi
     bind=0.0.0.0; uri=$host; old_uri=$old
     if [[ $host == *:* ]]; then bind=::; uri="[$host]"; fi
     if [[ $old == *:* ]]; then old_uri="[$old]"; fi
-    jq -e --arg bind "$bind" '.inbounds | length == 5 and all(.[]; .listen == $bind)' "$config" >/dev/null ||
-        fail '當前五協議監聽未配置為所選地址族。請先配置相應監聽，再重新整理節點地址'
+    if (( ${#dual_args[@]} )); then
+        dual_listeners_ready "$config" || fail '五協定雙棧監聽未就緒'
+    else
+        jq -e --arg bind "$bind" '.inbounds | length == 5 and all(.[]; .listen == $bind)' "$config" >/dev/null ||
+            fail '當前五協議監聽未配置為所選地址族。請先配置相應監聽，再重新整理節點地址'
+    fi
     printf '原節點地址 %s\n新節點地址 %s\n' "$old" "$host"
     printf '將更新連結及已發布訂閱，請確認新地址可從公網訪問。\n'
     jc_confirm '確認重新整理？' || { echo '已取消重新整理。'; return; }
 
+    if (( ${#dual_args[@]} )) && [[ $primary == *:* && $host != *:* || $primary != *:* && $host == *:* ]]; then
+        domain=$(jq -er '.inbounds[] | select(.type=="vmess") | .tls.server_name' "$config")
+        publish_profile_batch "$dir" "$domain" true "${dual_args[@]}"
+        publish_inode=''
+        finish_profile_batch 0
+        echo '雙棧訂閱已更新，請在客戶端刷新原網址。'
+        return
+    fi
     mkdir "$scratch/address"
     mapfile -t links <"$dir/links.txt"
     [[ ${#links[@]} == ${#kinds[@]} ]] || fail '五協議連結檔案不完整'
@@ -1253,7 +1365,7 @@ change_five_address() {
     for file in "${files[@]}"; do
         private_put "$file" <"$scratch/address/${file##*/}" || fail '更新客戶端配置失敗，正在回退'
     done
-    publish_profile_batch "$scratch/address" "$domain" false "${published[@]}"
+    publish_profile_batch "$scratch/address" "$domain" false "${dual_args[@]}" "${published[@]}"
     address_backup='' publish_inode=''
     finish_profile_batch 0
     printf '節點地址已重新整理。備份位於 %s\n' "$backup"
@@ -1464,6 +1576,10 @@ CADDY
         if $picker; then print_link "$url$prefix/all.sub"; else show_qr "$url$prefix/all.sub"; fi
         if $fixed; then
             printf 'Mihomo YAML 訂閱 '; print_link "$url$prefix/all.yaml"
+            if dual_profiles_exist; then
+                printf 'IPv4 訂閱 '; print_link "$url$prefix/ipv4.yaml"
+                printf 'IPv6 訂閱 '; print_link "$url$prefix/ipv6.yaml"
+            fi
         else
             echo '要取得可在換埠後繼續重新整理的 Mihomo 訂閱，請選擇「啟用固定 HTTPS 訂閱入口」。'
         fi
@@ -1617,6 +1733,7 @@ SingDeck
   five-control restart|stop
   five-certificate
   five-check
+  five-dual OTHER_FAMILY_IP
   five-address IP|--ipv4|--ipv6
 HELP
 }
@@ -1699,6 +1816,7 @@ case "$command_name" in
            ( $# == 2 && $1 == --publish && $2 == --fixed ) ]] ||
             fail '用法 five-share [--publish [--fixed]|--v2rayn]'
         five_share "$@";;
+    five-dual) [[ $# == 1 ]] || fail '用法 five-dual OTHER_FAMILY_IP'; enable_dual_profiles "$1";;
     five-address) [[ $# == 1 ]] || fail '用法 five-address IP|--ipv4|--ipv6'; change_five_address "$1";;
     five-port) [[ $# == 2 ]] || fail '用法 five-port PROTOCOL PORT'; change_five_port "$@";;
     five-rotate) [[ $# == 1 ]] || fail '用法 five-rotate uuid|hy2|tuic|anytls|all'; rotate_five_credentials "$1";;

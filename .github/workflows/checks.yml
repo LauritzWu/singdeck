@@ -44,6 +44,9 @@ jobs:
           (cd "$mihomo_dir" && echo '0c07340a01408d033dda4088ea2a4c1e4d82aeed7b2f84f7c046e93b6ff3290c  mihomo.gz' | sha256sum -c -)
           gzip -dc "$mihomo_dir/mihomo.gz" >"$mihomo_dir/mihomo"
           chmod 755 "$mihomo_dir/mihomo"
+          curl -fsSL --retry 2 https://github.com/SagerNet/sing-box/releases/download/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz -o "$mihomo_dir/sing-box.tar.gz"
+          (cd "$mihomo_dir" && echo '6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7  sing-box.tar.gz' | sha256sum -c -)
+          tar -xzf "$mihomo_dir/sing-box.tar.gz" --strip-components=1 -C "$mihomo_dir" sing-box-1.14.8-linux-amd64/sing-box
           caddy_path=$(command -v caddy || true)
           if [[ -z $caddy_path ]]; then
             sudo apt-get update

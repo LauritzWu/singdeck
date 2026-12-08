@@ -252,4 +252,16 @@ for failure in restart yaml after-exchange; do
     [[ $(active_hashes) == "$before" && ! -e $test_dir/node/credential-rotation.pending ]]
     verify_yaml
 done
+# SIGKILL 無法執行 EXIT trap；下一次持鎖操作仍要能用持久化記錄修復兩邊。
+if (
+    close_rotation() { kill -KILL "$BASHPID"; }
+    rotate all <<< Y
+) >"$test_dir/interrupted.log" 2>&1; then exit 1; fi
+pending="$test_dir/node/credential-rotation.pending"
+[[ -d $pending && $(active_hashes) != "$before" ]]
+if (restart_managed() { return 1; }; recover_rotation "$pending"); then exit 1; fi
+[[ -s $pending/paths ]]
+recover_rotation "$pending"
+[[ $(active_hashes) == "$before" && ! -e $pending ]]
+verify_yaml
 echo 'Credential scopes, HTTPS refresh and rollback before/after publication passed'

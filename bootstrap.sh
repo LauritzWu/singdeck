@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-c7596c1d0be231af97fe98781b18ced169bf15257ec89b7fd4345f44af8671c2  manager.sh
+9ef88bd9e41503c32cf929a6dad387e4860cf15ddb7e9ad3a9972a1628fce2a4  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
 be1ef357a808c5f4490c82f2292501528fcd7e23cccc82169453638de2c58645  lib/launcher.sh
@@ -719,6 +719,7 @@ service_menu() {
         option 3 '更換單個五協議節點的埠'
         option 4 '重啟五協議服務'
         option 5 '停止五協議服務'
+        option 6 '輪替節點憑據'
         choose
         case "$selection" in
             0) return ;;
@@ -743,6 +744,18 @@ service_menu() {
                         systemctl enable "$five_service" && echo '已啟用五協議開機啟動。'
                     else echo '請先啟動五協議服務。'; fi
                 fi ;;
+            6)
+                heading '輪替節點憑據'
+                option 1 '共用 UUID（VLESS-REALITY、VMess、TUIC）'
+                option 2 'Hysteria 2 密碼'
+                option 3 'TUIC 密碼'
+                option 4 'AnyTLS 密碼'
+                option 5 '全部節點的 UUID 與密碼'
+                choose
+                local scopes=(uuid hy2 tuic anytls all)
+                [[ $selection == [1-5] ]] || continue
+                duo five-rotate "${scopes[selection-1]}" || true
+                pause_menu ;;
             4|5)
                 verb=重啟 command=restart
                 if [[ $selection == 5 ]]; then verb=停止 command=stop; fi

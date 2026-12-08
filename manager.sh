@@ -404,12 +404,23 @@ check() { "$core" check -c "$1"; }
 created=() started=()
 upgrade_backup='' upgrade_running=()
 port_backup='' port_paths=()
+rotation_staging='' rotation_pending=''
 address_backup='' address_paths=()
 site_backup=''
 site_bind_migration=false
 publish_stage='' publish_inode=''
 cleanup() {
     local code=$? name recovered=true
+    if [[ -n $rotation_staging ]]; then rm -rf -- "$rotation_staging"; fi
+    if [[ -n $rotation_pending ]]; then
+        if [[ -d $rotation_pending ]] && ! recover_rotation "$rotation_pending"; then
+            printf '自動回退未完成，保留私有備份：%s\n' "$rotation_pending" >&2
+            rm -rf -- "$scratch"
+            return 1
+        fi
+        # 回復程序已處理對外目錄；若提交點已通過則保留新版本。
+        publish_inode=''
+    fi
     if [[ -n $publish_stage ]]; then finish_profile_batch "$code" || recovered=false; fi
     if (( code != 0 )); then
         if [[ -n $site_backup ]]; then
@@ -891,6 +902,182 @@ restore_five_port() {
     restart_managed "$five" || restored=false
     "$restored"
 }
+
+# 只在私有暫存目錄產生候選檔案，避免將憑據傳入命令列或輸出到終端。
+stage_rotated_credentials() {
+    python3 - "$@" <<'PY'
+import base64
+import json
+import secrets
+import sys
+import uuid
+from pathlib import Path
+
+config, output = map(Path, sys.argv[1:3])
+scope, *affected = sys.argv[3:]
+profiles_dir = config.parent / "profiles"
+types = {"reality": "vless", "vmess": "vmess", "hy2": "hysteria2", "tuic": "tuic", "anytls": "anytls"}
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+def save(name, doc):
+    (output / name).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+def require(condition):
+    if not condition:
+        raise ValueError("inconsistent profiles")
+
+def encode(data):
+    return base64.b64encode(data.encode("utf-8")).decode("ascii")
+
+def prepare():
+    server = load(config)
+    links = (profiles_dir / "links.txt").read_text(encoding="utf-8").splitlines()
+    require(len(links) == len(types))
+    shared_uuid = str(uuid.uuid4())
+    changes = {}
+    for index, (label, kind) in enumerate(types.items()):
+        if label not in affected:
+            continue
+        inbound, = [n for n in server["inbounds"] if n["type"] == kind]
+        user, = inbound["users"]
+        fields = {}
+        if scope in ("uuid", "all") and kind in ("vless", "vmess", "tuic"):
+            fields["uuid"] = shared_uuid
+        if scope != "uuid" and kind in ("hysteria2", "tuic", "anytls"):
+            fields["password"] = secrets.token_hex(24)
+        previous = {key: user[key] for key in fields}
+        require(fields and all(isinstance(v, str) and v for v in previous.values()))
+        changes[kind] = previous, fields
+        prefix = kind + "://"
+        require(links[index].startswith(prefix))
+        payload = links[index][len(prefix):]
+        if kind == "vmess":
+            vmess = json.loads(base64.b64decode(payload, validate=True))
+            require(vmess["id"] == user["uuid"])
+            vmess["id"] = shared_uuid
+            links[index] = prefix + encode(json.dumps(vmess, ensure_ascii=False, separators=(",", ":")))
+        else:
+            # 僅替換使用者資訊；保留 IPv6 方括號、查詢參數與節點名稱。
+            keys = ("uuid", "password") if kind == "tuic" else tuple(fields)
+            auth, sep, endpoint = payload.partition("@")
+            require(sep and auth == ":".join(user[key] for key in keys))
+            links[index] = prefix + ":".join(fields.get(key, user[key]) for key in keys) + "@" + endpoint
+        user.update(fields)
+        (output / (label + ".sub")).write_text(encode(links[index] + "\n") + "\n")
+    save("config.json", server)
+    joined = "\n".join(links) + "\n"
+    (output / "links.txt").write_text(joined, encoding="utf-8")
+    (output / "all.sub").write_text(encode(joined) + "\n")
+    for label in [*affected, "all"]:
+        name = label + ".json"
+        client = load(profiles_dir / name)
+        for kind in changes if label == "all" else [types[label]]:
+            node, = [n for n in client["outbounds"] if n["type"] == kind]
+            previous, fields = changes[kind]
+            require(all(node[key] == value for key, value in previous.items()))
+            node.update(fields)
+        save(name, client)
+
+try:
+    prepare()
+except (OSError, ValueError, KeyError, TypeError, IndexError):
+    sys.exit("輪替未套用：無法寫入候選檔案，或原有設定、連結與客戶端憑據不一致。")
+PY
+}
+
+# 在同一檔案系統重新命名作為提交點；即使清理備份時中斷也不會誤回退。
+close_rotation() {
+    local pending=$1
+    local retired
+    retired=$(mktemp -d "${pending%/*}/.rotation-done.XXXXXX") || return 1
+    mv -T -- "$pending" "$retired" || { rmdir "$retired"; return 1; }
+    rm -rf -- "$retired" || printf '上次輪替的私有備份留待清理：%s\n' "$retired" >&2
+}
+
+recover_rotation() {
+    local pending=$1 live="$profiles/five" candidate="$profiles/.singdeck-batch/next" original
+    local paths=()
+    IFS= read -r original <"$pending/published-inode" || return 1
+    if [[ -n $original && $(stat -c '%d:%i' -- "$live") != "$original" ]]; then
+        [[ $(stat -c '%d:%i' -- "$candidate") == "$original" ]] || return 1
+        exchange_profile_dirs "$candidate" "$live" || return 1
+    fi
+    mapfile -t paths <"$pending/paths" || return 1
+    (( ${#paths[@]} )) && restore_five_files "$pending" "${paths[@]}" && restart_managed "$five" || return 1
+    close_rotation "$pending" || return 1
+    echo '已回退到輪替前的憑據、服務設定與訂閱。' >&2
+}
+
+rotate_five_credentials() {
+    local scope=$1 config dir domain label ext file backup pending i
+    local affected=() files=() published=() names=()
+    case "$scope" in
+        uuid) affected=(reality vmess tuic) ;;
+        hy2|tuic|anytls) affected=("$scope") ;;
+        all) affected=("${kinds[@]}") ;;
+        *) fail '輪替項目必須是 uuid、hy2、tuic、anytls 或 all' ;;
+    esac
+    config=$(cfg "$five")
+    dir="${config%/*}/profiles"
+    pending="${config%/*}/credential-rotation.pending"
+    systemctl is-active --quiet "$five" || fail '請先啟動五協定服務'
+    [[ -s $config && -s $dir/links.txt ]] || fail '請先完成五協定部署'
+    for label in "${affected[@]}"; do
+        case "$label" in
+            reality) names+=(VLESS-REALITY) ;; vmess) names+=('VMess WS') ;;
+            hy2) names+=('Hysteria 2') ;; tuic) names+=(TUIC) ;; anytls) names+=(AnyTLS) ;;
+        esac
+    done
+    printf '需要更新客戶端憑據的節點：\n'
+    printf '  · %s\n' "${names[@]}"
+    echo '五協定服務會短暫重啟；輪替成功後，受影響節點的舊憑據將失效。'
+    jc_confirm '確認輪替？' N || { echo '已取消輪替。'; return 0; }
+
+    local stage="$scratch/rotation"
+    mkdir -m 700 "$stage" || fail '無法建立私有暫存目錄'
+    stage_rotated_credentials "$config" "$stage" "$scope" "${affected[@]}" || fail '憑據輪替準備失敗'
+    domain=$(jq -r '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$config")
+    check "$stage/config.json" || fail '新服務設定校驗失敗'
+    files=("$config" "$dir/links.txt")
+    for label in "${affected[@]}" all; do
+        check "$stage/$label.json" || fail '新客戶端設定校驗失敗'
+        for ext in json sub; do
+            file="$label.$ext"
+            files+=("$dir/$file")
+            if [[ -f $profiles/five/$file ]]; then
+                valid_domain "$domain"
+                auth_required "$domain" "/profiles/five/$file"
+                published+=("$file")
+            fi
+        done
+    done
+
+    [[ ! -e $pending && ! -L $pending ]] || fail '尚有待回復的輪替'
+    backup=$(mktemp -d "${config%/*}/.credential-backup.XXXXXX") || fail '無法建立備份'
+    rotation_staging=$backup
+    printf '%s\n' "${files[@]}" >"$backup/paths" || fail '無法記錄備份'
+    for i in "${!files[@]}"; do private_put "$backup/$i" <"${files[i]}" || fail '無法備份現有設定'; done
+    if [[ -d $profiles/five ]]; then
+        stat -c '%d:%i' -- "$profiles/five" >"$backup/published-inode" || fail '無法識別已發布的訂閱批次'
+    else
+        printf '\n' >"$backup/published-inode" || fail '無法記錄發布狀態'
+    fi
+    rotation_pending=$pending
+    mv -T -- "$backup" "$pending" || fail '無法啟動憑據交易'
+    rotation_staging=''
+    for file in "${files[@]}"; do
+        private_put "$file" <"$stage/${file##*/}" || fail '更新節點設定失敗，正在回退'
+    done
+    restart_managed "$five" || fail '新憑據啟動或監聽檢查失敗，正在回退'
+    publish_profile_batch "$stage" "$domain" false "${published[@]}"
+    close_rotation "$pending" || fail '無法提交憑據輪替'
+    rotation_pending='' publish_inode=''
+    finish_profile_batch 0
+    echo '輪替完成。請刷新原訂閱，或從「客戶端與訂閱」重新匯入連結或 QR Code。'
+}
+
 
 change_five_port() {
     local kind=$1 new_port=$2 i old_port config dir type link authority flag transport rows domain file label ext
@@ -1426,6 +1613,7 @@ SingDeck
   five DOMAIN|- IP [--ports P1,P2,P3,P4,P5] [--uuid UUID] [--reality-target DOMAIN] [--reality-sni DOMAIN] [--preset-names HOST,HY2,TUIC,ANYTLS] [--template FILE] [--prepare-site yes]
   five-share [--publish [--fixed]|--v2rayn]
   five-port PROTOCOL PORT
+  five-rotate uuid|hy2|tuic|anytls|all
   five-control restart|stop
   five-certificate
   five-check
@@ -1469,6 +1657,10 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 fw_load_mode
+pending="$(dirname -- "$(cfg "$five")")/credential-rotation.pending"
+if [[ -d $pending ]]; then
+    recover_rotation "$pending" || fail "上次輪替回退未完成，私有備份位於 $pending"
+fi
 case "$command_name" in
     site|five|five-port|uninstall|firewall-cleanup) fw_recover ;;
     five-share) if [[ ${1:-} == --publish ]]; then fw_recover; fi ;;
@@ -1509,6 +1701,7 @@ case "$command_name" in
         five_share "$@";;
     five-address) [[ $# == 1 ]] || fail '用法 five-address IP|--ipv4|--ipv6'; change_five_address "$1";;
     five-port) [[ $# == 2 ]] || fail '用法 five-port PROTOCOL PORT'; change_five_port "$@";;
+    five-rotate) [[ $# == 1 ]] || fail '用法 five-rotate uuid|hy2|tuic|anytls|all'; rotate_five_credentials "$1";;
     five-control)
         [[ $# == 1 && ( $1 == restart || $1 == stop ) ]] || fail '用法 five-control restart|stop'
         five_control "$1" ;;

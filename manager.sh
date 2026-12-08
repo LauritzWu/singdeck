@@ -561,10 +561,17 @@ render_mihomo() {
              elif .type == "hysteria2" or .type == "anytls" then {password:(.password|text), sni:$sni}
              else error("無法轉換此節點") end);
         [.outbounds[] | select(has("server_port")) | proxy] as $nodes |
+        ($nodes | map(.name)) as $names |
+        "自動選擇" as $auto |
         if ($nodes | map(.type) | sort) != ["anytls","hysteria2","tuic","vless","vmess"]
-            or ($nodes | map(.name) | unique | length) != 5 then error("五協定節點不完整") else
+            or ($names | unique | length) != 5 then error("五協定節點不完整") else
             "proxies:", ($nodes[] | "  - " + @json),
-            "proxy-groups:", ("  - " + ({name:"SingDeck",type:"select",proxies:($nodes|map(.name))} | @json)),
+            "proxy-groups:", (
+                {name:"SingDeck", type:"select", proxies:($names + [$auto])},
+                {name:$auto, type:"url-test", proxies:$names,
+                 url:"https://www.gstatic.com/generate_204", interval:300, tolerance:50}
+                | "  - " + @json
+            ),
             "rules:", "  - MATCH,SingDeck"
         end
     ' "$1"

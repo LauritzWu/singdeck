@@ -156,9 +156,11 @@ for creds in '' 'lax:wrong'; do
     [[ $(request "$secondary" "$yaml_url" "${args[@]}" -o /dev/null -w '%{http_code}') == 401 ]]
 done
 fetch_yaml() { request "$secondary" "$yaml_url" -f -u "lax:$password" -o "$test_dir/nodes.yaml"; }
+expected_host=1.1.1.1
+expected_reality_port=4443
 verify_yaml() {
     fetch_yaml
-    python3 - "$test_dir/nodes.yaml" "$test_dir/node/profiles/all.json" <<'PY'
+    python3 - "$test_dir/nodes.yaml" "$test_dir/node/profiles/all.json" "$expected_host" "$expected_reality_port" <<'PY'
 import json
 import sys
 import yaml
@@ -169,7 +171,19 @@ with open(sys.argv[2]) as f:
     nodes = [n for n in json.load(f)["outbounds"] if "server_port" in n]
 proxies = doc["proxies"]
 assert len(proxies) == len(nodes) == 5
-assert doc["proxy-groups"][0]["proxies"] == [p["name"] for p in proxies]
+names = [n["tag"] for n in nodes]
+manual, automatic = doc["proxy-groups"]
+assert manual == {"name": "SingDeck", "type": "select", "proxies": names + ["自動選擇"]}
+assert automatic == {"name": "自動選擇", "type": "url-test", "proxies": names,
+                     "url": "https://www.gstatic.com/generate_204", "interval": 300, "tolerance": 50}
+assert doc["rules"] == ["MATCH,SingDeck"]
+by_name = {p["name"]: p for p in proxies}
+assert by_name[manual["proxies"][0]]["type"] == "vless"
+expected_ports = {"vless": int(sys.argv[4]), "vmess": 20002, "hysteria2": 20003, "tuic": 20004, "anytls": 20005}
+for members in (manual["proxies"][:-1], automatic["proxies"]):
+    resolved = [by_name[name] for name in members]
+    assert {p["type"]: p["port"] for p in resolved} == expected_ports
+    assert all(p["server"] == sys.argv[3] for p in resolved)
 for p, n in zip(proxies, nodes):
     assert (p["name"], p["type"], p["port"], p["server"]) == (n["tag"], n["type"], n["server_port"], n["server"])
     assert p["skip-cert-verify"] is False
@@ -187,8 +201,10 @@ PY
 verify_yaml
 [[ $(stat -c %a "$profiles/five/all.yaml") == 640 ]]
 change_five_port reality 5443
+expected_reality_port=5443
 verify_yaml
 change_five_address 1.0.0.1 <<<y
+expected_host=1.0.0.1
 verify_yaml
 cp "$test_dir/nodes.yaml" "$test_dir/last-good"
 if (

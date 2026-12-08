@@ -1,0 +1,44 @@
+name: Refresh script update index
+
+on:
+  push:
+    branches: [ui/compact-terminal]
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: singdeck-script-update-index
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: update-index
+      - name: Publish current release and UI branch metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags --depth=1 origin "refs/tags/$tag"
+          stable=$(git rev-parse 'FETCH_HEAD^{commit}')
+          git fetch --no-tags --depth=1 origin refs/heads/ui/compact-terminal
+          ui=$(git rev-parse 'FETCH_HEAD^{commit}')
+          stable_hash=$(git show "$stable:bootstrap.sh" | sha256sum | cut -d' ' -f1)
+          ui_hash=$(git show "$ui:bootstrap.sh" | sha256sum | cut -d' ' -f1)
+          jq -n --arg tag "$tag" --arg stable "$stable" --arg stable_hash "$stable_hash" \
+            --arg ui "$ui" --arg ui_hash "$ui_hash" \
+            '{schema:1,stable:{label:$tag,revision:$stable,sha256:$stable_hash},
+                       ui:{label:"ui/compact-terminal",revision:$ui,sha256:$ui_hash}}' >channels.json
+          if git diff --quiet -- channels.json; then exit 0; fi
+          git add channels.json
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Refresh SingDeck update channels"
+          git push origin HEAD:refs/heads/update-index

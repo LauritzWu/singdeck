@@ -52,7 +52,7 @@ fi
 4f448b9bdd5387dd02dea0fba35732e58c7997b6f0bb679a75c4715b32b73840  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
-931afda4555757b2338181005c1eb7542e53b6e9e2f3821fffd1aac341e871c6  lib/launcher.sh
+be1ef357a808c5f4490c82f2292501528fcd7e23cccc82169453638de2c58645  lib/launcher.sh
 42ed3d67c41c3ed29ea0f2d41d477b66738f0924cda9b60cc0dc51d1f86dd1bf  lib/ui.sh
 SHA256
 ) || { printf 'JC 程式校驗失敗，請重新安裝該版本。\n' >&2; exit 1; }
@@ -753,6 +753,52 @@ service_menu() {
     done
 }
 
+script_update_menu() {
+    local channel=stable chosen selection current target label next digest
+    if [[ ! -f $jc_root/.managed-by-jc || ! -r $jc_root/active ]]; then
+        echo '請先在系統工具補齊本機管理入口。'
+        return
+    fi
+    if [[ -e $jc_root/update-channel ]]; then
+        IFS= read -r channel <"$jc_root/update-channel" || channel=unknown
+    fi
+    heading '檢查與更新 SingDeck 腳本'
+    printf '  追蹤頻道  %s\n' "$channel"
+    option 1 '檢查目前追蹤的頻道'
+    option 2 '追蹤正式版（stable）並檢查'
+    option 3 '追蹤 UI 測試分支（ui/compact-terminal）並檢查'
+    choose
+    case "$selection" in
+        0) return ;;
+        1) chosen=$channel ;;
+        2) chosen=stable ;;
+        3) chosen=ui ;;
+        *) echo '無效選項。'; return ;;
+    esac
+    if [[ $chosen != stable && $chosen != ui ]]; then
+        echo '未知的更新頻道，請重新選擇正式版或 UI 測試分支。'
+        return
+    fi
+    if [[ $chosen != "$channel" ]]; then
+        jc_save_channel "$chosen" || { echo '無法儲存追蹤頻道。' >&2; return; }
+        printf '已儲存追蹤頻道：%s\n' "$chosen"
+    fi
+    IFS= read -r current <"$jc_root/active" && jc_bundle_id_valid "$current" || {
+        echo '無法辨識已安裝的版本。' >&2; return
+    }
+    target=$(jc_update_target "$chosen") || { echo '無法取得有效的版本索引，請稍後重試。' >&2; return; }
+    IFS=$'\t' read -r label next digest <<<"$target"
+    printf '  已安裝    %s\n  頻道版本  %s（%s）\n' "${current%-*}" "$label" "$next"
+    if [[ ${current##*-} == "$digest" ]]; then echo '目前腳本內容與此頻道相同。'; return; fi
+    echo '切換頻道可能回到較舊版本。更新管理入口後可執行 sd --rollback 回退。'
+    jc_confirm '下載並切換到此版本？' N </dev/tty || return 0
+    if jc_apply_update "$next" "$digest" "$current"; then
+        echo '更新完成。執行 sd 開啟新版本。'
+        exit 0
+    fi
+    echo '更新未完成，請重新檢查目前版本。' >&2
+}
+
 tools_menu() {
     local selection
     while true; do
@@ -763,6 +809,7 @@ tools_menu() {
         option 4 '檢視全部命令'
         option 5 '補齊快捷命令和基礎元件'
         option 6 '完整解除安裝 sing-box 和 SingDeck'
+        option 7 '檢查與更新 SingDeck 腳本'
         choose
         case "$selection" in
             0) return ;;
@@ -778,6 +825,7 @@ tools_menu() {
                         's=$(curl -fsSL -m 25 "https://raw.githubusercontent.com/LauritzWu/singdeck/$revision/bootstrap.sh") && bash -c "$s" -- "$revision"'
                     exit 0
                 fi ;;
+            7) script_update_menu ;;
             *) echo '無效選項。' ;;
         esac
     done

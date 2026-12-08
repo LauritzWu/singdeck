@@ -17,6 +17,10 @@ jc_switch_bundle() (
         current=${state[0]:-}
         previous=${state[1]:-}
     fi
+    if (( $# == 2 )) && [[ $current != "$2" ]]; then
+        printf '管理入口已由另一個操作切換，請重新檢查版本。\n' >&2
+        return 1
+    fi
     if [[ $next == --rollback ]]; then
         next=$previous
         if [[ -z $next ]]; then
@@ -26,7 +30,10 @@ jc_switch_bundle() (
     fi
     jc_bundle_id_valid "$next" || return 1
     [[ -z $current ]] || jc_bundle_id_valid "$current" || return 1
-    bash "$jc_root/versions/$next/bootstrap.sh" --installed --check || return 1
+    local entry="$jc_root/versions/$next/bootstrap.sh" digest
+    digest=$(sha256sum <"$entry") || return 1
+    [[ ${digest%% *} == "${next##*-}" ]] || { echo '本機安裝入口的 SHA-256 不符。' >&2; return 1; }
+    bash "$entry" --installed --check || return 1
     [[ $next != "$current" ]] || return 0
     temp=$(mktemp "$jc_root/.active.XXXXXX") || return 1
     trap 'rm -f -- "$temp"' EXIT
@@ -81,4 +88,52 @@ JC
     if [[ -x $jc_launcher ]] && cmp -s -- "$temp" "$jc_launcher"; then return 0; fi
     chmod 0755 "$temp" && mv -fT -- "$temp" "$jc_launcher" || return 1
     printf '已安裝本地 jc 快捷命令。\n'
+)
+
+jc_update_fetch() {
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 8 --max-time 25 \
+        "https://raw.githubusercontent.com/LauritzWu/singdeck/$1"
+}
+
+jc_update_target() {
+    local channel=$1
+    [[ $channel == stable || $channel == ui ]] || return 1
+    jc_update_fetch update-index/channels.json | jq -ser --arg channel "$channel" '
+        select(length == 1) | .[0] | select(.schema == 1) | .[$channel] |
+        select((.revision | test("^[0-9a-f]{40}\\z")) and (.sha256 | test("^[0-9a-f]{64}\\z"))) |
+        select(if $channel == "stable" then (.label | test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\z"))
+               else .label == "ui/compact-terminal" end) |
+        [.label, .revision, .sha256] | @tsv'
+}
+
+jc_save_channel() (
+    local channel=$1 tmp
+    [[ $channel == stable || $channel == ui ]] || return 1
+    [[ ! -L $jc_root && -f $jc_root/.managed-by-jc ]] || return 1
+    tmp=$(mktemp "$jc_root/.channel.XXXXXX") || return 1
+    trap 'rm -f -- "$tmp"' EXIT
+    printf '%s\n' "$channel" >"$tmp" && mv -fT -- "$tmp" "$jc_root/update-channel"
+)
+
+jc_apply_update() (
+    local revision=$1 digest=$2 expected=$3 stage file id="$1-$2"
+    [[ $revision =~ ^[0-9a-f]{40}$ && $digest =~ ^[0-9a-f]{64}$ ]] || return 1
+    [[ ! -L $jc_root && -f $jc_root/.managed-by-jc ]] || return 1
+    stage=$(mktemp -d "$jc_root/versions/.update.XXXXXX") || return 1
+    trap 'rm -rf -- "$stage"' EXIT
+    mkdir "$stage/lib" || return 1
+    jc_update_fetch "$revision/bootstrap.sh" >"$stage/bootstrap.sh" || return 1
+    (cd "$stage" && printf '%s  bootstrap.sh\n' "$digest" | sha256sum --strict --status -c -) || {
+        echo '安裝入口的 SHA-256 不符，已取消更新。' >&2
+        return 1
+    }
+    for file in manager.sh client-template.json lib/firewall.sh lib/launcher.sh lib/ui.sh; do
+        jc_update_fetch "$revision/$file" >"$stage/$file" || return 1
+    done
+    printf '%s\n' "$revision" >"$stage/revision" || return 1
+    bash "$stage/bootstrap.sh" --installed --check || return 1
+    if [[ ! -d $jc_root/versions/$id ]]; then
+        mv -T -- "$stage" "$jc_root/versions/$id" || [[ -d $jc_root/versions/$id ]] || return 1
+    fi
+    jc_switch_bundle "$id" "$expected"
 )

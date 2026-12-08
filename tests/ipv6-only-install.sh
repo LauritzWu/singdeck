@@ -111,8 +111,10 @@ jc_install_launcher /tmp/candidate false
 candidate=$(active)
 curl -fsSL --max-time 25 https://raw.githubusercontent.com/LauritzWu/singdeck/update-index/channels.json >/tmp/channels.json
 export NO_COLOR=1
-for choice in 1 3; do
-    export choice
+for scenario in cancel stable ui remembered; do
+    choice=1
+    if [[ $scenario == ui ]]; then choice=3; fi
+    export choice scenario
     expect <<'EXPECT'
 set timeout 180
 spawn sd
@@ -132,17 +134,35 @@ expect {
     eof { exit 1 }
 }
 expect {
-    -exact {[Y/N]} { send "y\r" }
+    -exact {[Y/N]} {
+        if {$env(scenario) eq "cancel"} { send "\r" } else { send "y\r" }
+    }
     timeout { exit 124 }
     eof { exit 1 }
+}
+if {$env(scenario) eq "cancel"} {
+    expect {
+        -re {\n 7  [^\r\n]+SingDeck[^\r\n]*\r?\n} { send "0\r" }
+        timeout { exit 124 }
+        eof { exit 1 }
+    }
+    expect {
+        -re {\n 0  [^\r\n]+\r?\n} { send "0\r" }
+        timeout { exit 124 }
+        eof { exit 1 }
+    }
 }
 expect {
     eof { exit [lindex [wait] 3] }
     timeout { exit 124 }
 }
 EXPECT
+    if [[ $scenario == cancel ]]; then
+        [[ $(active) == "$candidate" && ! -e $root/update-channel ]]
+        continue
+    fi
     channel=stable
-    if [[ $choice == 3 ]]; then channel=ui; fi
+    if [[ $scenario == ui || $scenario == remembered ]]; then channel=ui; fi
     expected=$(jq -er --arg c "$channel" '.[$c] | .revision+"-"+.sha256' /tmp/channels.json)
     [[ $(active) == "$expected" ]]
     sd --check

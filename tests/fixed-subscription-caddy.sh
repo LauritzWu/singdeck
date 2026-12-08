@@ -30,7 +30,7 @@ scratch="$test_dir/scratch"
 profiles="$test_dir/published"
 export XDG_DATA_HOME="$test_dir/data" XDG_CONFIG_HOME="$test_dir/config"
 export CURL_CA_BUNDLE="$test_dir/tls.crt"
-mkdir -p "$scratch" "$test_dir/profiles"
+mkdir -p "$scratch"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
     -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
     -keyout "$test_dir/tls.key" -out "$CURL_CA_BUNDLE" >"$test_dir/openssl.log" 2>&1
@@ -46,32 +46,32 @@ $domain:8443 {
     respond "subscription fixture"
 }
 CADDY
-cat >"$test_dir/config.json" <<JSON
-{"inbounds":[
-  {"type":"vless","listen_port":4443,"tls":{"reality":{"handshake":{"server":"127.0.0.1"}}}},
-  {"type":"vmess","tls":{"server_name":"$domain"}}
-]}
-JSON
-for label in "${kinds[@]}"; do
-    printf '%s\n' "$label" >>"$test_dir/profiles/links.txt"
-done
-for label in "${kinds[@]}" all; do
-    printf '{"fixture":"%s"}\n' "$label" >"$test_dir/profiles/$label.json"
-    printf '%s\n' "$label" | base64 >"$test_dir/profiles/$label.sub"
-done
-
-# Use real Caddy, TLS, auth, listener checks, and profile writes. Simulate
-# only sing-box's node data and the service manager and firewall calls.
-cfg() { printf '%s/config.json' "$test_dir"; }
-set_node_aliases() { aliases=("${kinds[@]}"); }
-refresh_five_aliases() { :; }
-show_qr() { print_link "$1"; }
-fw_open() { [[ $1 == 8443/tcp && $2 == subscription ]]; }
-fw_commit() { :; }
-systemctl() {
-    [[ $# == 2 && $1 == reload && $2 == caddy ]] || return 1
-    caddy reload --config "$caddyfile" --adapter caddyfile
+# 在暫存目錄執行正式的節點與訂閱產生流程，僅替代服務管理及主機層操作。
+source lib/ui.sh
+source lib/firewall.sh
+fw_dir="$test_dir/firewall"
+fw_mode=manual
+template="$PWD/client-template.json"
+units="$test_dir/units"
+mkdir "$units"
+cfg() { printf '%s/node/config.json' "$test_dir"; }
+preflight() { cert="$CURL_CA_BUNDLE"; }
+reality_keys() {
+    private=test-only
+    public=Oe8s2LBVDVkxdCtRlMNMpjTmDz3kAfTjwB6T6yXU3kQ
 }
+check() { jq -e 'type == "object"' "$1" >/dev/null; }
+socket_ready() { :; }
+show_qr() { print_link "$1"; }
+systemctl() {
+    if [[ $1 == reload && $2 == caddy ]]; then
+        caddy reload --config "$caddyfile" --adapter caddyfile
+    fi
+}
+export XDG_CONFIG_HOME="$test_dir/settings"
+mkdir -p "$XDG_CONFIG_HOME/jc"
+printf '%s\n' '測試: "A" #1' >"$XDG_CONFIG_HOME/jc/region"
+(five_deploy "$domain" 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61) >/dev/null
 # The fixture runs as root. An extracted Caddy package has no installed
 # service account, so its published files use group root in this case.
 if ! getent group caddy >/dev/null; then
@@ -112,7 +112,7 @@ auth_checks() {
         [[ $code == 401 ]]
         code=$(request "$address" "$prefix/all.$ext" -u "lax:$password" -o "$test_dir/download" -w '%{http_code}')
         [[ $code == 200 ]]
-        cmp "$test_dir/download" "$test_dir/profiles/all.$ext"
+        cmp "$test_dir/download" "$test_dir/node/profiles/all.$ext"
     done
 }
 
@@ -148,12 +148,58 @@ grep -Fq "https://$domain:4443$prefix/all.sub" "$test_dir/fixed"
 auth_checks "$loopback"
 auth_checks "$secondary"
 
-jq '.inbounds[0].listen_port = 5443' "$test_dir/config.json" >"$test_dir/changed.json"
-mv "$test_dir/changed.json" "$test_dir/config.json"
-five_share --publish >"$test_dir/refreshed"
-grep -Fq "https://$domain:8443$prefix/all.sub" "$test_dir/refreshed"
-grep -Fq "https://$domain:5443$prefix/all.sub" "$test_dir/refreshed"
-auth_checks "$loopback"
-auth_checks "$secondary"
+yaml_url="$prefix/all.yaml"
+grep -Fq "https://$domain:8443$yaml_url" "$test_dir/fixed"
+for creds in '' 'lax:wrong'; do
+    args=()
+    if [[ -n $creds ]]; then args=(-u "$creds"); fi
+    [[ $(request "$secondary" "$yaml_url" "${args[@]}" -o /dev/null -w '%{http_code}') == 401 ]]
+done
+fetch_yaml() { request "$secondary" "$yaml_url" -f -u "lax:$password" -o "$test_dir/nodes.yaml"; }
+verify_yaml() {
+    fetch_yaml
+    python3 - "$test_dir/nodes.yaml" "$test_dir/node/profiles/all.json" <<'PY'
+import json
+import sys
+import yaml
 
-echo 'Real Caddy TLS: 401 for missing/wrong credentials, 200 for correct credentials before and after activation'
+with open(sys.argv[1]) as f:
+    doc = yaml.safe_load(f)
+with open(sys.argv[2]) as f:
+    nodes = [n for n in json.load(f)["outbounds"] if "server_port" in n]
+proxies = doc["proxies"]
+assert len(proxies) == len(nodes) == 5
+assert doc["proxy-groups"][0]["proxies"] == [p["name"] for p in proxies]
+for p, n in zip(proxies, nodes):
+    assert (p["name"], p["type"], p["port"], p["server"]) == (n["tag"], n["type"], n["server_port"], n["server"])
+    assert p["skip-cert-verify"] is False
+    assert p.get("sni", p.get("servername")) == n["tls"]["server_name"]
+    for key in ("password", "uuid"):
+        assert p.get(key) == n.get(key)
+assert proxies[0]["reality-opts"] == {"public-key": nodes[0]["tls"]["reality"]["public_key"],
+                                      "short-id": nodes[0]["tls"]["reality"]["short_id"]}
+assert proxies[1]["ws-opts"]["path"] == nodes[1]["transport"]["path"]
+assert proxies[3]["alpn"] == ["h3"]
+PY
+    mihomo -t -d "$test_dir" -f "$test_dir/nodes.yaml"
+}
+
+verify_yaml
+[[ $(stat -c %a "$profiles/five/all.yaml") == 640 ]]
+change_five_port reality 5443
+verify_yaml
+change_five_address 1.0.0.1 <<<y
+verify_yaml
+cp "$test_dir/nodes.yaml" "$test_dir/last-good"
+if (
+    scratch=$(mktemp -d "$test_dir/failed.XXXXXX")
+    trap cleanup EXIT
+    render_mihomo() { return 1; }
+    change_five_port hy2 20443
+); then exit 1; fi
+verify_yaml
+cmp "$test_dir/last-good" "$test_dir/nodes.yaml"
+five_share --publish >"$test_dir/refreshed"
+grep -Fq "https://$domain:8443$yaml_url" "$test_dir/refreshed"
+auth_checks "$secondary"
+echo 'Authenticated Mihomo profile passed actual client parsing, port/address refresh and rollback'

@@ -257,6 +257,7 @@ uninstall() {
     if [[ -d $profiles && ! -L $profiles ]]; then
         if managed_batch_workspace; then dirs+=("$profiles/.singdeck-batch"); fi
         if [[ -d $profiles/five && ! -L $profiles/five ]]; then
+            files+=("$profiles/five/all.yaml")
             for kind in "${kinds[@]}" all; do
                 for ext in json sub; do files+=("$profiles/five/$kind.$ext"); done
             done
@@ -525,10 +526,49 @@ if libc.renameat2(at_fdcwd, os.fsencode(sys.argv[1]),
 PY
 }
 
+render_mihomo() {
+    # @json 會對節點名稱、密碼及 WS 路徑加引號，避免內容改變 YAML 結構。
+    jq -er '
+        def text: if type == "string" and length > 0 then . else error("缺少節點欄位") end;
+        def port: if type == "number" and floor == . and . >= 1 and . <= 65535
+                  then . else error("節點連接埠無效") end;
+        def proxy:
+            if .tls.enabled != true or .tls.insecure == true or .tls.certificate_public_key_sha256 != null
+            then error("此訂閱需要自有域名的 TLS 設定") else . end |
+            (.tls.server_name | text) as $sni |
+            {name:(.tag|text), type, server:(.server|text), port:(.server_port|port), udp:true,
+             "skip-cert-verify":false} +
+            (if .type == "vless" then
+                {uuid:(.uuid|text), flow:(.flow|text), tls:true, servername:$sni,
+                 "client-fingerprint":(.tls.utls.fingerprint|text),
+                 "reality-opts":{"public-key":(.tls.reality.public_key|text),"short-id":(.tls.reality.short_id|text)}}
+             elif .type == "vmess" and .transport.type == "ws" then
+                {uuid:(.uuid|text), alterId:.alter_id, cipher:(.security|text), tls:true,
+                 servername:$sni, network:"ws", "ws-opts":{path:(.transport.path|text),
+                 headers:(.transport.headers // {Host:$sni})}}
+             elif .type == "tuic" then {uuid:(.uuid|text), password:(.password|text), sni:$sni, alpn:.tls.alpn}
+             elif .type == "hysteria2" or .type == "anytls" then {password:(.password|text), sni:$sni}
+             else error("無法轉換此節點") end);
+        [.outbounds[] | select(has("server_port")) | proxy] as $nodes |
+        if ($nodes | map(.type) | sort) != ["anytls","hysteria2","tuic","vless","vmess"]
+            or ($nodes | map(.name) | unique | length) != 5 then error("五協定節點不完整") else
+            "proxies:", ($nodes[] | "  - " + @json),
+            "proxy-groups:", ("  - " + ({name:"SingDeck",type:"select",proxies:($nodes|map(.name))} | @json)),
+            "rules:", "  - MATCH,SingDeck"
+        end
+    ' "$1"
+}
+
 publish_profile_batch() {
-    local source=$1 work="$profiles/.singdeck-batch" live="$profiles/five" name
-    shift
-    (( $# )) || return 0
+    local source=$1 domain=$2 enable_yaml=$3 work="$profiles/.singdeck-batch" live="$profiles/five" name
+    shift 3
+    if [[ $enable_yaml == true || -f $live/all.yaml ]]; then
+        valid_domain "$domain"
+        auth_required "$domain" /profiles/five/all.yaml
+        render_mihomo "$source/all.json" >"$scratch/all.yaml" || fail 'Mihomo 訂閱產生失敗'
+        enable_yaml=true
+    fi
+    (( $# )) || [[ $enable_yaml == true ]] || return 0
     [[ ! -L $profiles && ! -L $live ]] || fail '訂閱目錄為符號連結，已停止發布'
     profile_dir "$profiles" || fail '無法準備訂閱根目錄'
     profile_dir "$live" || fail '無法準備訂閱目錄'
@@ -550,6 +590,9 @@ publish_profile_batch() {
             *.sub) base64 -d "$publish_stage/$name" >/dev/null || fail "Base64 無效：$name" ;;
         esac
     done
+    if [[ $enable_yaml == true ]]; then
+        put "$publish_stage/all.yaml" 640 caddy <"$scratch/all.yaml" || fail '無法寫入 Mihomo 訂閱'
+    fi
     publish_inode=$(stat -c '%d:%i' -- "$publish_stage") || fail '無法識別訂閱批次'
     exchange_profile_dirs "$publish_stage" "$live" || fail '無法切換訂閱批次，請檢查 Python 3 與檔案系統'
 }
@@ -890,6 +933,7 @@ change_five_port() {
     base64 -w0 "$scratch/port/links.txt" >"$scratch/port/all.sub"
     printf '\n' >>"$scratch/port/$kind.sub"
     printf '\n' >>"$scratch/port/all.sub"
+    domain=$(jq -r '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$config")
     files=("$config" "$dir/links.txt")
     for label in "$kind" all; do
         jq --arg type "${node_types[i]}" --argjson old "$old_port" --argjson port "$new_port" '
@@ -903,7 +947,6 @@ change_five_port() {
             files+=("$dir/$label.$ext")
             file="$profiles/five/$label.$ext"
             if [[ -f $file ]]; then
-                domain=$(jq -er '.inbounds[] | select(.type=="vmess") | .tls.server_name' "$config")
                 valid_domain "$domain"
                 auth_required "$domain" "/profiles/five/$label.$ext"
                 published+=("$label.$ext")
@@ -923,7 +966,7 @@ change_five_port() {
     for file in "${files[@]:1}"; do
         private_put "$file" <"$scratch/port/${file##*/}" || fail '更新客户端配置失败，正在回退'
     done
-    publish_profile_batch "$scratch/port" "${published[@]}"
+    publish_profile_batch "$scratch/port" "$domain" false "${published[@]}"
     port_backup='' publish_inode=''
     finish_profile_batch 0
     fw_commit || fail '节点端口已更新，无法提交 UFW 记录，将在下次操作时检查'
@@ -1016,7 +1059,7 @@ change_five_address() {
     for file in "${files[@]}"; do
         private_put "$file" <"$scratch/address/${file##*/}" || fail '更新客户端配置失败，正在回退'
     done
-    publish_profile_batch "$scratch/address" "${published[@]}"
+    publish_profile_batch "$scratch/address" "$domain" false "${published[@]}"
     address_backup='' publish_inode=''
     finish_profile_batch 0
     printf '节点地址已刷新。备份位于 %s\n' "$backup"
@@ -1167,7 +1210,7 @@ CADDY
             done
         done
         if $fixed; then enable_fixed_subscription "$domain"; fi
-        publish_profile_batch "$dir" "${published[@]}"
+        publish_profile_batch "$dir" "$domain" "$fixed" "${published[@]}"
         if $fixed; then
             fw_commit || fail '无法保存 HTTPS 订阅防火墙规则'
             echo '固定订阅入口使用 TCP 8443。请核对云防火墙并从外网验证 HTTPS 订阅。'
@@ -1191,6 +1234,11 @@ CADDY
     if [[ ${1:-} == --publish ]]; then
         printf '\n%s聚合订阅，用户名 lax%s\n' "$accent" "$reset"
         show_qr "$url$prefix/all.sub"
+        if $fixed; then
+            printf 'Mihomo YAML 訂閱 '; print_link "$url$prefix/all.yaml"
+        else
+            echo '要取得可在換埠後繼續刷新的 Mihomo 訂閱，請選擇「啟用固定 HTTPS 訂閱入口」。'
+        fi
         printf '聚合 sing-box JSON '; print_link "$url$prefix/all.json"
         if $fixed && [[ $handshake == 127.0.0.1 ]]; then
             local legacy_url="https://$domain"

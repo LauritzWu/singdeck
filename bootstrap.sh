@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-9c66f558d44f39ed4963a385bdc8c116eaa86a2c97d793889b771ce970bff9e3  manager.sh
+7e8fd06857f56be197f8eed72f11fe15336fb95f68232c85a39ac8b0ffa22ea4  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 6dc765ad0e22eeeeed7d8edda757b79ab6cd67a4756970762a2ccb6c1f7fab42  lib/firewall.sh
 d1c7f57d69da15af90ef773dbcab1b3dd2fb89f70c42675a89d9c73575a3ea04  lib/launcher.sh
@@ -423,7 +423,7 @@ client_menu() {
         if [[ -s /etc/$five_service/local-tls.crt ]]; then
             option 5 'v2rayN 兼容链接与二维码（自签模式）'
         elif [[ -s /etc/$five_service/config.json ]]; then
-            option 6 '启用固定 HTTPS 订阅入口（TCP 8443）'
+            option 6 '啟用固定 HTTPS 訂閱入口（含 Mihomo YAML，TCP 8443）'
         fi
         choose
         case "$selection" in

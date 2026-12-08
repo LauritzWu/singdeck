@@ -33,17 +33,17 @@ put() {
 private_put() { put "$1" 600 root; }
 valid_domain() {
     local re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$'
-    [[ $# == 1 && ${#1} -le 253 && $1 =~ $re ]] || fail '请输入有效的小写域名'
+    [[ $# == 1 && ${#1} -le 253 && $1 =~ $re ]] || fail '請輸入有效的小寫域名'
 }
 valid_ip() {
     local a b c d
-    [[ $1 =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || fail '请输入公网 IPv4'
+    [[ $1 =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || fail '請輸入公網 IPv4'
     IFS=. read -r a b c d <<<"$1"
     (( a>0 && a<224 && b<=255 && c<=255 && d<=255 && a!=10 && a!=127 &&
        !(a==100 && b>=64 && b<=127) && !(a==169 && b==254) &&
        !(a==172 && b>=16 && b<=31) && !(a==192 && (b==168 || (b==0 && (c==0 || c==2)))) &&
        !(a==198 && (b==18 || b==19 || (b==51 && c==100))) && !(a==203 && b==0 && c==113) )) ||
-        fail '请输入公网 IPv4'
+        fail '請輸入公網 IPv4'
 }
 valid_node_address() {
     if [[ $1 != *:* ]]; then
@@ -51,17 +51,17 @@ valid_node_address() {
         return
     fi
     [[ $1 =~ ^[23][[:xdigit:]]{3}:[[:xdigit:]:]+$ ]] ||
-        fail '请输入公网 IPv6（不带方括号、端口或接口名）'
+        fail '請輸入公網 IPv6（不帶方括號、埠或介面名）'
     ip -6 route get "$1" >/dev/null 2>&1 ||
-        fail 'IPv6 地址无效或 VPS 无 IPv6 路由'
+        fail 'IPv6 地址無效或 VPS 無 IPv6 路由'
 }
 detect_public_address() {
     local family=$1 host
-    [[ $family == 4 || $family == 6 ]] || fail '请选择 IPv4 或 IPv6'
+    [[ $family == 4 || $family == 6 ]] || fail '請選擇 IPv4 或 IPv6'
     host=$(curl --noproxy '*' "-$family" -fsS --connect-timeout 3 --max-time 6 https://ipwho.is/ |
-        jq -er 'select(.success == true) | .ip') || fail '公网 IP 检测失败，请手动输入公网地址'
+        jq -er 'select(.success == true) | .ip') || fail '公網 IP 檢測失敗，請手動輸入公網地址'
     if [[ $family == 4 && $host == *:* || $family == 6 && $host != *:* ]]; then
-        fail '检测结果的地址类型与所选模式不一致，请手动输入'
+        fail '檢測結果的地址型別與所選模式不一致，請手動輸入'
     fi
     valid_node_address "$host"
     printf '%s\n' "$host"
@@ -75,7 +75,7 @@ find_cert() {
     for item in /var/lib/caddy/.local/share/caddy/certificates/*/"$1"/"$1".crt; do
         [[ -f $item && -f ${item%.crt}.key ]] && matches+=("$item")
     done
-    (( ${#matches[@]} == 1 )) || fail '需要恰好一组 Caddy 证书和私钥'
+    (( ${#matches[@]} == 1 )) || fail '需要恰好一組 Caddy 憑證和私鑰'
     cert=${matches[0]}
     openssl x509 -in "$cert" -checkend 0 -noout >/dev/null
 }
@@ -127,10 +127,10 @@ reload_site() {
     if [[ ${2:-} == fixed-subscription ]]; then
         site_bind_migration=true
         release_caddy_quic "$backup" 127.0.0.1:8443 ||
-            fail '无法释放回环 HTTP/3 监听，正在恢复原 Caddy 配置'
+            fail '無法釋放回環 HTTP/3 監聽，正在恢復原 Caddy 配置'
     fi
     put "$caddyfile" 644 root <"$candidate"
-    systemctl reload caddy || fail 'Caddy 重载失败，正在恢复原配置'
+    systemctl reload caddy || fail 'Caddy 過載失敗，正在恢復原配置'
 }
 packages() {
     local managed=false with_caddy=true version key=/etc/apt/keyrings/sagernet.asc source=/etc/apt/sources.list.d/sagernet.sources
@@ -140,10 +140,10 @@ packages() {
     version=${2:-}
     if (( $# )); then
         [[ $# == 2 && $1 == --version && $version =~ ^[0-9][0-9A-Za-z.+:~\-]*$ ]] ||
-            fail '请输入完整 APT 版本号'
+            fail '請輸入完整 APT 版本號'
         target=(--allow-downgrades "sing-box=$version")
     fi
-    [[ ! -e $units/sing-box.service || -x $core ]] || fail '检测到旧同名服务，请先迁移'
+    [[ ! -e $units/sing-box.service || -x $core ]] || fail '檢測到舊同名服務，請先遷移'
     if $with_caddy && ! command -v caddy >/dev/null; then
         apt-get update
         apt-get install -y ca-certificates curl caddy
@@ -151,7 +151,7 @@ packages() {
     mkdir -p /etc/apt/keyrings
     if [[ ! -s $key ]]; then
         fetch https://sing-box.app/gpg.key -o "$scratch/sagernet.asc"
-        grep -qxF -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$scratch/sagernet.asc" || fail '软件源密钥格式异常'
+        grep -qxF -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$scratch/sagernet.asc" || fail '軟體源金鑰格式異常'
         put "$key" 644 root <"$scratch/sagernet.asc"
     fi
     if [[ ! -e $source ]]; then
@@ -184,39 +184,39 @@ restart_managed() {
 upgrade_managed() {
     local installed service
     local saved=()
-    installed=$(dpkg-query -W -f='${Version}' sing-box) || fail '未找到已安装的 sing-box 软件包'
-    dpkg-query -S "$core" >/dev/null || fail '当前内核由其他方式安装'
+    installed=$(dpkg-query -W -f='${Version}' sing-box) || fail '未找到已安裝的 sing-box 軟體包'
+    dpkg-query -S "$core" >/dev/null || fail '當前核心由其他方式安裝'
     if systemctl is-active --quiet sing-box; then
-        fail '检测到独立的 sing-box 服务，请先安排其升级'
+        fail '檢測到獨立的 sing-box 服務，請先安排其升級'
     fi
-    apt-get -s install "$@" >/dev/null || fail '无法安装目标版本，当前版本仍在运行'
+    apt-get -s install "$@" >/dev/null || fail '無法安裝目標版本，當前版本仍在執行'
     for service in sing-box-reality sing-box-hy2 "$five" "$legacy_five"; do
         [[ " ${upgrade_running[*]} " != *" $service "* ]] || continue
         if systemctl is-active --quiet "$service"; then
-            check "$(cfg "$service")" || fail "$service 当前配置无法通过校验"
+            check "$(cfg "$service")" || fail "$service 當前配置無法透過校驗"
             upgrade_running+=("$service")
         fi
     done
 
     (cd "$scratch" && apt-get download "sing-box=$installed") ||
-        fail '无法下载当前版本作为回退包，已取消切换'
+        fail '無法下載當前版本作為回退包，已取消切換'
     saved=("$scratch"/sing-box_*.deb)
     [[ ${#saved[@]} == 1 && -f ${saved[0]} &&
         $(dpkg-deb -f "${saved[0]}" Package) == sing-box &&
         $(dpkg-deb -f "${saved[0]}" Version) == "$installed" ]] ||
-        fail '回退包校验失败，已取消切换'
+        fail '回退包校驗失敗，已取消切換'
 
     upgrade_backup=${saved[0]}
-    printf '正在切换 sing-box 版本，运行中的 JC 服务将短暂重启。\n'
-    NEEDRESTART_MODE=l apt-get install -y "$@" || fail '安装失败，正在恢复原版本'
+    printf '正在切換 sing-box 版本，執行中的 JC 服務將短暫重啟。\n'
+    NEEDRESTART_MODE=l apt-get install -y "$@" || fail '安裝失敗，正在恢復原版本'
     for service in "${upgrade_running[@]}"; do
-        check "$(cfg "$service")" || fail "$service 配置校验失败，正在恢复原版本"
+        check "$(cfg "$service")" || fail "$service 配置校驗失敗，正在恢復原版本"
     done
     for service in "${upgrade_running[@]}"; do
-        restart_managed "$service" || fail "$service 启动或监听验证失败，正在恢复原版本"
+        restart_managed "$service" || fail "$service 啟動或監聽驗證失敗，正在恢復原版本"
     done
     upgrade_backup=''
-    printf '版本切换完成。请从客户端复测连接。\n'
+    printf '版本切換完成。請從客戶端複測連線。\n'
 }
 uninstall() {
     local state service pid answer package processes fragment kind ext
@@ -226,27 +226,27 @@ uninstall() {
     # Older installations may still share the official sing-box binary.
     for service in sing-box-reality sing-box-hy2; do
         state=$(systemctl show -p LoadState --value "$service.service") || [[ $state == not-found ]] ||
-            fail "无法确认 $service.service 的状态"
-        [[ $state == not-found ]] || fail "检测到旧双协议服务 $service.service，请先迁移并移除旧服务"
+            fail "無法確認 $service.service 的狀態"
+        [[ $state == not-found ]] || fail "檢測到舊雙協議服務 $service.service，請先遷移並移除舊服務"
     done
     state=$(systemctl show -p LoadState --value "$five.service") || [[ $state == not-found ]] ||
-        fail "无法确认 $five.service 的状态"
+        fail "無法確認 $five.service 的狀態"
     case "$state" in
         not-found) ;;
         loaded)
             fragment=$(systemctl show -p FragmentPath --value "$five.service")
             [[ $fragment == "$units/$five.service" && ! -L $fragment ]] ||
-                fail "检测到外部服务定义 $five.service"
+                fail "檢測到外部服務定義 $five.service"
             managed+=("$five.service")
             files+=("$fragment")
             pid=$(systemctl show -p MainPID --value "$five.service")
             owned_pids+=("$pid")
             ;;
-        *) fail "无法确认 $five.service 的状态（$state）" ;;
+        *) fail "無法確認 $five.service 的狀態（$state）" ;;
     esac
-    processes=$(pgrep -x sing-box) || [[ $? == 1 ]] || fail '无法检查正在运行的 sing-box 进程'
+    processes=$(pgrep -x sing-box) || [[ $? == 1 ]] || fail '無法檢查正在執行的 sing-box 程序'
     for pid in $processes; do
-        [[ " ${owned_pids[*]} " == *" $pid "* ]] || fail "检测到其他 sing-box 进程（PID $pid），请先检查"
+        [[ " ${owned_pids[*]} " == *" $pid "* ]] || fail "檢測到其他 sing-box 程序（PID $pid），請先檢查"
     done
     if [[ $package == 'install ok installed' ]]; then dpkg --no-act --remove sing-box; fi
     dirs+=("/etc/$five")
@@ -278,16 +278,16 @@ uninstall() {
         fi
     done
     if (( ${#managed[@]} )); then
-        printf '将停止并取消开机启动的服务\n'
+        printf '將停止並取消開機啟動的服務\n'
         printf '  %s\n' "${managed[@]}"
     fi
-    printf '%s\n' '完整卸载 JC 将移除 sing-box 软件包及 JC 节点配置、凭据、订阅文件和快捷命令。' \
-        '将清理闲置且由 JC 创建的 UFW 规则。Caddy 网站、证书及其在用规则会保留。' \
-        '如果当前 SSH 经过这些节点，请先改用独立的管理连接。'
-    printf '  %s1. 确认完整卸载（删除节点配置和凭据）%s\n  0. 取消并返回\n' "$red" "$reset"
-    read -r -p "${yellow}请选择 [回车默认 0]：$reset" answer || return 2
+    printf '%s\n' '完整解除安裝 JC 將移除 sing-box 軟體包及 JC 節點配置、憑據、訂閱檔案和快捷命令。' \
+        '將清理閒置且由 JC 建立的 UFW 規則。Caddy 網站、憑證及其在用規則會保留。' \
+        '如果當前 SSH 經過這些節點，請先改用獨立的管理連線。'
+    printf '  %s1. 確認完整解除安裝（刪除節點配置和憑據）%s\n  0. 取消並返回\n' "$red" "$reset"
+    read -r -p "${yellow}請選擇 [Enter 預設 0]：$reset" answer || return 2
     if [[ $answer != 1 ]]; then
-        printf '已取消卸载。\n'
+        printf '已取消解除安裝。\n'
         return 2
     fi
     if (( ${#managed[@]} )); then
@@ -299,17 +299,17 @@ uninstall() {
     rm -f -- "$fw_dir/mode"
     if (( ${#files[@]} )); then rm -f -- "${files[@]}"; fi
     systemctl daemon-reload
-    printf '%sJC 已完整卸载。%s\n' "$green" "$reset"
-    printf '重新安装请访问 https://github.com/LauritzWu/singdeck/releases/latest\n'
+    printf '%sJC 已完整解除安裝。%s\n' "$green" "$reset"
+    printf '重新安裝請訪問 https://github.com/LauritzWu/singdeck/releases/latest\n'
 }
 configure_site() {
     local first_line
     valid_domain "$1"
     if grep -qxF "$1:8443 {" "$caddyfile"; then
-        printf '站点已存在，继续检查证书。\n'
+        printf '站點已存在，繼續檢查憑證。\n'
         return
     fi
-    grep -Eq '^[[:space:]]*:80[[:space:]]*\{' "$caddyfile" || fail '未找到 Caddy 默认 :80 站点'
+    grep -Eq '^[[:space:]]*:80[[:space:]]*\{' "$caddyfile" || fail '未找到 Caddy 預設 :80 站點'
     first_line=$(awk '!/^[[:space:]]*(#|$)/ {print; exit}' "$caddyfile")
     {
         if [[ ! $first_line =~ ^[[:space:]]*\{([[:space:]]*(#.*)?)$ ]]; then
@@ -330,18 +330,18 @@ $1:8443 {
 CADDY
     } >"$scratch/Caddyfile"
     reload_site "$scratch/Caddyfile"
-    printf 'Caddy 已重载。证书签发需要公网 TCP 80。\n'
+    printf 'Caddy 已過載。憑證籤發需要公網 TCP 80。\n'
 }
 
 site() {
     local domain=$1 started
     valid_domain "$domain"
     caddy_port_available 80
-    fw_open 80/tcp acme || fail '无法管理证书签发所需的 UFW 规则'
+    fw_open 80/tcp acme || fail '無法管理憑證籤發所需的 UFW 規則'
     if ! certificate_ready "$domain"; then
         started=$(date +%s)
         configure_site "$domain"
-        wait_for_certificate "$domain" "$started" || fail 'Caddy 公信证书未就绪'
+        wait_for_certificate "$domain" "$started" || fail 'Caddy 公信憑證未就緒'
     fi
 }
 
@@ -349,7 +349,7 @@ caddy_port_available() {
     local rows
     rows=$(ss -H -lntp "( sport = :$1 )")
     if [[ -n $rows ]] && grep -qv '"caddy"' <<<"$rows"; then
-        fail "TCP $1 已由其他服务监听"
+        fail "TCP $1 已由其他服務監聽"
     fi
 }
 reality_keys() {
@@ -357,7 +357,7 @@ reality_keys() {
     pair=$("$core" generate reality-keypair)
     private=$(awk 'tolower($0) ~ /^private *key:/ {print $NF}' <<<"$pair")
     public=$(awk 'tolower($0) ~ /^public *key:/ {print $NF}' <<<"$pair")
-    [[ $private =~ ^[A-Za-z0-9_-]{43}$ && $public =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'REALITY 密钥格式异常'
+    [[ $private =~ ^[A-Za-z0-9_-]{43}$ && $public =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'REALITY 金鑰格式異常'
 }
 unit_file() {
     local service=$1 cap=$2 dependencies=network-online.target
@@ -414,24 +414,24 @@ cleanup() {
     if (( code != 0 )); then
         if [[ -n $site_backup ]]; then
             if $site_bind_migration && ! release_caddy_quic "$caddyfile" :8443; then
-                printf '无法释放固定入口的 HTTP/3 监听，正在尝试恢复原 Caddy 配置。\n' >&2
+                printf '無法釋放固定入口的 HTTP/3 監聽，正在嘗試恢復原 Caddy 配置。\n' >&2
             fi
             if ! put "$caddyfile" 644 root <"$site_backup" || ! systemctl reload caddy; then
-                printf 'Caddy 恢复待重试，备份位于 %s。\n' "$site_backup" >&2
+                printf 'Caddy 恢復待重試，備份位於 %s。\n' "$site_backup" >&2
             fi
         fi
         if [[ -n $address_backup ]]; then
             if restore_five_files "$address_backup" "${address_paths[@]}"; then
-                printf '已恢复原节点链接和订阅。备份位于 %s\n' "$address_backup" >&2
+                printf '已恢復原節點連結和訂閱。備份位於 %s\n' "$address_backup" >&2
             else
-                printf '自动恢复未完成，备份位于 %s\n' "$address_backup" >&2
+                printf '自動恢復未完成，備份位於 %s\n' "$address_backup" >&2
             fi
         fi
         if [[ -n $port_backup ]]; then
             if restore_five_port; then
-                printf '已恢复原监听端口和客户端配置。备份位于 %s\n' "$port_backup" >&2
+                printf '已恢復原監聽埠和客戶端配置。備份位於 %s\n' "$port_backup" >&2
             else
-                printf '自动恢复未完成，备份位于 %s\n' "$port_backup" >&2
+                printf '自動恢復未完成，備份位於 %s\n' "$port_backup" >&2
             fi
         fi
         if [[ -n $upgrade_backup ]]; then
@@ -443,9 +443,9 @@ cleanup() {
                 recovered=false
             fi
             if $recovered; then
-                printf '已恢复原 sing-box 版本和运行中的 JC 服务。\n' >&2
+                printf '已恢復原 sing-box 版本和執行中的 JC 服務。\n' >&2
             else
-                printf '自动恢复失败，原版本安装包保留在 %s\n' "$upgrade_backup" >&2
+                printf '自動恢復失敗，原版本安裝包保留在 %s\n' "$upgrade_backup" >&2
                 return "$code"
             fi
         fi
@@ -485,13 +485,13 @@ reality_uri() {
 }
 auth_block() {
     local pass repeat version major minor LC_ALL=C
-    read -r -s -p '订阅密码（16–72 字节）：' pass; printf '\n' >&2
-    read -r -s -p '再输入一次：' repeat; printf '\n' >&2
-    [[ ${#pass} -ge 16 && ${#pass} -le 72 && $pass == "$repeat" ]] || fail '密码长度不符或两次输入不同'
+    read -r -s -p '訂閱密碼（16–72 位元組）：' pass; printf '\n' >&2
+    read -r -s -p '再輸入一次：' repeat; printf '\n' >&2
+    [[ ${#pass} -ge 16 && ${#pass} -le 72 && $pass == "$repeat" ]] || fail '密碼長度不符或兩次輸入不同'
     hash=$(printf '%s\n' "$pass" | caddy hash-password)
-    [[ $hash =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || fail '密码哈希无效'
+    [[ $hash =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || fail '密碼雜湊無效'
     version=$(caddy version)
-    [[ $version =~ ^v?([0-9]+)\.([0-9]+) ]] || fail '无法识别 Caddy 版本'
+    [[ $version =~ ^v?([0-9]+)\.([0-9]+) ]] || fail '無法識別 Caddy 版本'
     major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}
     auth=basicauth
     if (( major>2 || (major==2 && minor>=8) )); then auth=basic_auth; fi
@@ -499,7 +499,7 @@ auth_block() {
 auth_required() {
     local code
     code=$(site_curl "$1" "$2" -sS -o /dev/null -w '%{http_code}')
-    [[ $code == 401 ]] || fail "匿名访问 $2 返回 $code，停止发布"
+    [[ $code == 401 ]] || fail "匿名訪問 $2 返回 $code，停止釋出"
 }
 profile_dir() {
     mkdir -p -- "$1" || return 1
@@ -531,7 +531,7 @@ render_mihomo() {
     jq -er '
         def text: if type == "string" and length > 0 then . else error("缺少節點欄位") end;
         def port: if type == "number" and floor == . and . >= 1 and . <= 65535
-                  then . else error("節點連接埠無效") end;
+                  then . else error("節點連線埠無效") end;
         def proxy:
             if .tls.enabled != true or .tls.insecure == true or .tls.certificate_public_key_sha256 != null
             then error("此訂閱需要自有域名的 TLS 設定") else . end |
@@ -627,9 +627,9 @@ enable_fixed_subscription() {
     if ! fixed_subscription_block "$block"; then
         bind_lines=$(awk '$1 == "bind" { print }' <<<"$block")
         [[ $bind_lines =~ ^[[:space:]]+bind[[:space:]]+127\.0\.0\.1[[:space:]]*$ ]] ||
-            fail '现有 Caddy 绑定配置需要手动核对，未更改固定订阅入口'
+            fail '現有 Caddy 繫結配置需要手動核對，未更改固定訂閱入口'
     fi
-    fw_open 8443/tcp subscription || fail '无法管理 HTTPS 订阅的 UFW 规则'
+    fw_open 8443/tcp subscription || fail '無法管理 HTTPS 訂閱的 UFW 規則'
     if [[ -n $bind_lines ]]; then
         awk -v marker="$domain:8443 {" '
           $0 == marker {inside=1} inside && /^}/ {inside=0}
@@ -640,7 +640,7 @@ enable_fixed_subscription() {
     fi
     if ! ss -H -lntp '( sport = :8443 )' |
         awk '$4 ~ /^(\*|0\.0\.0\.0|\[::\]):8443$/ && /"caddy"/ {found=1} END {exit !found}'; then
-        fail '未确认 Caddy 在 TCP 8443 对外监听，正在恢复原配置'
+        fail '未確認 Caddy 在 TCP 8443 對外監聽，正在恢復原配置'
     fi
     auth_required "$domain" /profiles/five/all.sub
 }
@@ -651,18 +651,18 @@ parse_five_ports() {
     used=' '
     [[ -n $value ]] || return 0
     [[ $value =~ ^(auto|[1-9][0-9]{0,4})(,(auto|[1-9][0-9]{0,4})){4}$ ]] ||
-        fail '请输入五个端口，自动项可用 auto'
+        fail '請輸入五個埠，自動項可用 auto'
     IFS=, read -ra ports <<<"$value"
     for port in "${ports[@]}"; do
         [[ $port != auto ]] || continue
-        port_number "$port" && [[ $used != *" $port "* ]] || fail '端口无效或重复'
+        port_number "$port" && [[ $used != *" $port "* ]] || fail '埠無效或重複'
         used+="$port "
     done
 }
 
 pick_port() {
     local flag port rows attempt reserved
-    case "$1" in tcp) flag=-lnt ;; udp) flag=-lnu ;; *) fail '未知传输协议' ;; esac
+    case "$1" in tcp) flag=-lnt ;; udp) flag=-lnu ;; *) fail '未知傳輸協議' ;; esac
     shift
     reserved=" $* "
     for ((attempt=0; attempt<100; attempt++)); do
@@ -671,7 +671,7 @@ pick_port() {
         rows=$(ss -H "$flag" "( sport = :$port )") || return 1
         if [[ -z $rows ]]; then printf '%s\n' "$port"; return; fi
     done
-    fail '未找到可用随机端口'
+    fail '未找到可用隨機埠'
 }
 
 reality_target_ready() {
@@ -709,7 +709,7 @@ five_deploy() {
     valid_node_address "$host"
     if [[ -n $reality_target ]]; then
         valid_domain "$reality_target"
-        [[ $reality_target != "$domain" ]] || fail '自有域名请使用本机 REALITY 目标'
+        [[ $reality_target != "$domain" ]] || fail '自有域名請使用本機 REALITY 目標'
         reality_name=$reality_target handshake_host=$reality_target handshake_port=443
     fi
     if [[ $host == *:* ]]; then
@@ -718,31 +718,31 @@ five_deploy() {
     fi
     ensure_unused "$five"
     if [[ $domain == - ]]; then
-        [[ -n $reality_target && -n $preset_names ]] || fail '请选择 REALITY 目标和其余四个协议的名称'
+        [[ -n $reality_target && -n $preset_names ]] || fail '請選擇 REALITY 目標和其餘四個協議的名稱'
         IFS=, read -r vmess_host hy2_sni tuic_sni anytls_sni extra <<<"$preset_names"
-        [[ -z $extra ]] || fail '预设名称应为四个域名'
+        [[ -z $extra ]] || fail '預設名稱應為四個域名'
         for label in "$vmess_host" "$hy2_sni" "$tuic_sni" "$anytls_sni"; do valid_domain "$label"; done
-        dpkg-query -S "$core" >/dev/null || fail '请先安装官方 sing-box 软件包'
+        dpkg-query -S "$core" >/dev/null || fail '請先安裝官方 sing-box 軟體包'
     else
-        [[ -z $preset_names ]] || fail '预设名称仅用于无自有域名模式'
+        [[ -z $preset_names ]] || fail '預設名稱僅用於無自有域名模式'
         valid_domain "$domain"
     fi
     if [[ -n $custom_sni ]]; then
-        [[ -n $reality_target ]] || fail '单独设置 SNI 需要外部 REALITY 目标'
+        [[ -n $reality_target ]] || fail '單獨設定 SNI 需要外部 REALITY 目標'
         valid_domain "$custom_sni"
         reality_name=$custom_sni
     fi
     if [[ -z $user ]]; then user=$(cat /proc/sys/kernel/random/uuid); fi
-    [[ $user =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]] || fail 'UUID 格式无效'
+    [[ $user =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]] || fail 'UUID 格式無效'
     parse_five_ports "$ports_text"
     if [[ -n $reality_target ]]; then
         if [[ $domain != - ]]; then
             for i in 0 1 4; do
-            [[ ${ports[i]} != 8443 ]] || fail 'TCP 8443 预留给自有域名的 HTTPS 订阅'
+            [[ ${ports[i]} != 8443 ]] || fail 'TCP 8443 預留給自有域名的 HTTPS 訂閱'
             done
         fi
         reality_target_ready "$reality_target" "$reality_name" ||
-            fail "VPS 无法与 $reality_target 完成可信的 TLS 1.3 和 HTTP/2 握手，请换一个目标"
+            fail "VPS 無法與 $reality_target 完成可信的 TLS 1.3 和 HTTP/2 握手，請換一個目標"
     fi
     for i in "${!kinds[@]}"; do
         flag=-lnt
@@ -753,7 +753,7 @@ five_deploy() {
         fi
         port=${ports[i]}
         rows=$(ss -H "$flag" "( sport = :$port )")
-        [[ -z $rows ]] || fail "端口 $port 已被占用"
+        [[ -z $rows ]] || fail "埠 $port 已被佔用"
         listeners+=("$port/${protocols[i]}")
     done
     if [[ $domain != - ]]; then
@@ -761,7 +761,7 @@ five_deploy() {
         preflight "$domain"
     fi
     for port in "${listeners[@]}"; do
-        fw_open "$port" node || fail "无法管理 UFW 规则 $port"
+        fw_open "$port" node || fail "無法管理 UFW 規則 $port"
     done
     if [[ $domain == - ]]; then
         new_service "$five"
@@ -856,16 +856,16 @@ five_deploy() {
     systemctl daemon-reload
     started+=("$five")
     systemctl start "$five"
-    socket_ready "$five" "${listeners[@]}" || fail '未确认五个端口均由新服务监听'
+    socket_ready "$five" "${listeners[@]}" || fail '未確認五個埠均由新服務監聽'
     systemctl enable "$five" && systemctl is-enabled --quiet "$five" ||
-        fail '启用五协议开机自启失败，正在回退本次安装'
-    fw_save_mode || fail '无法保存 JC 防火墙管理模式'
-    fw_commit || fail '无法保存 JC 节点防火墙规则'
+        fail '啟用五協議開機啟動失敗，正在回退本次安裝'
+    fw_save_mode || fail '無法儲存 JC 防火牆管理模式'
+    fw_commit || fail '無法儲存 JC 節點防火牆規則'
     site_backup=''
     for i in "${!kinds[@]}"; do
-        printf '已监听 %-8s %s%s%s\n' "${kinds[i]}" "$green" "${listeners[i]}" "$reset"
+        printf '已監聽 %-8s %s%s%s\n' "${kinds[i]}" "$green" "${listeners[i]}" "$reset"
     done
-    printf '客户端配置与分享链接位于 %s\n' "$dir"
+    printf '客戶端配置與分享連結位於 %s\n' "$dir"
 }
 
 restore_five_files() {
@@ -891,41 +891,41 @@ change_five_port() {
     for i in "${!kinds[@]}"; do
         [[ ${kinds[i]} != "$kind" ]] || break
     done
-    [[ ${kinds[i]} == "$kind" ]] || fail '未知五协议节点'
-    port_number "$new_port" || fail '端口必须在 1–65535 之间'
-    systemctl is-active --quiet "$five" || fail '请先启动五协议服务'
+    [[ ${kinds[i]} == "$kind" ]] || fail '未知五協議節點'
+    port_number "$new_port" || fail '埠必須在 1–65535 之間'
+    systemctl is-active --quiet "$five" || fail '請先啟動五協議服務'
     config=$(cfg "$five")
     dir="$(dirname -- "$config")/profiles"
     old_port=$(jq -er --argjson i "$i" '.inbounds[$i].listen_port' "$config")
-    if [[ $old_port == "$new_port" ]]; then printf '当前已使用端口 %s。\n' "$new_port"; return; fi
+    if [[ $old_port == "$new_port" ]]; then printf '當前已使用埠 %s。\n' "$new_port"; return; fi
     jq -e --argjson port "$new_port" 'all(.inbounds[]; .listen_port != $port)' "$config" >/dev/null ||
-        fail '其他 JC 节点已使用该端口'
+        fail '其他 JC 節點已使用該埠'
     transport=${protocols[i]}
     if [[ $transport == tcp && $new_port == 8443 ]] &&
         jq -e '(.inbounds[0].tls.reality.handshake.server != "127.0.0.1") and any(.inbounds[]; .type == "vmess" and .tls.enabled == true)' "$config" >/dev/null; then
-        fail 'TCP 8443 预留给自有域名的 HTTPS 订阅'
+        fail 'TCP 8443 預留給自有域名的 HTTPS 訂閱'
     fi
     flag=-lnt
     if [[ $transport == udp ]]; then flag=-lnu; fi
     rows=$(ss -H "$flag" "( sport = :$new_port )")
-    [[ -z $rows ]] || fail "端口 $new_port/${protocols[i]} 已被占用"
+    [[ -z $rows ]] || fail "埠 $new_port/${protocols[i]} 已被佔用"
 
     mkdir "$scratch/port"
     jq --argjson i "$i" --argjson port "$new_port" '.inbounds[$i].listen_port = $port' "$config" >"$scratch/port/config.json"
     check "$scratch/port/config.json"
     mapfile -t links <"$dir/links.txt"
-    [[ ${#links[@]} == ${#kinds[@]} ]] || fail '五协议链接文件不完整'
+    [[ ${#links[@]} == ${#kinds[@]} ]] || fail '五協議連結檔案不完整'
     link=${links[i]}
     if [[ $kind == vmess ]]; then
-        [[ $link == vmess://* ]] || fail 'VMess 链接格式无效'
+        [[ $link == vmess://* ]] || fail 'VMess 連結格式無效'
         links[i]=$(printf '%s\n' "${link#vmess://}" | jq -Rer --arg old "$old_port" --arg port "$new_port" '
-            @base64d | fromjson | if (.port | tostring) == $old then .port=$port else error("端口不一致") end |
+            @base64d | fromjson | if (.port | tostring) == $old then .port=$port else error("埠不一致") end |
             "vmess://" + (tojson | @base64)')
     else
         type=$kind
         case "$kind" in reality) type=vless ;; hy2) type=hysteria2 ;; esac
         authority=${link%%\?*}
-        [[ $link == "$type://"*"?"* && ${authority##*:} == "$old_port" ]] || fail '分享链接的协议或端口不一致'
+        [[ $link == "$type://"*"?"* && ${authority##*:} == "$old_port" ]] || fail '分享連結的協議或埠不一致'
         links[i]="${authority%:*}:$new_port?${link#*\?}"
     fi
     printf '%s\n' "${links[@]}" >"$scratch/port/links.txt"
@@ -939,7 +939,7 @@ change_five_port() {
         jq --arg type "${node_types[i]}" --argjson old "$old_port" --argjson port "$new_port" '
             def match_node: .type == $type;
             if ([.outbounds[] | select(match_node and .server_port == $old)] | length) != 1 then
-                error("客户端配置端口不一致")
+                error("客戶端配置埠不一致")
             else .outbounds |= map(if match_node then .server_port=$port else . end) end
         ' "$dir/$label.json" >"$scratch/port/$label.json"
         check "$scratch/port/$label.json"
@@ -959,25 +959,25 @@ change_five_port() {
     printf '%s\n' "${files[@]}" >"$backup/paths"
     for i in "${!files[@]}"; do private_put "$backup/$i" <"${files[i]}"; done
     port_paths=("${files[@]}")
-    fw_open "$new_port/$transport" node || fail "无法管理 UFW 规则 $new_port/$transport"
+    fw_open "$new_port/$transport" node || fail "無法管理 UFW 規則 $new_port/$transport"
     port_backup=$backup
     private_put "$config" <"$scratch/port/config.json"
-    restart_managed "$five" || fail '新端口启动或监听检查失败，正在回退'
+    restart_managed "$five" || fail '新埠啟動或監聽檢查失敗，正在回退'
     for file in "${files[@]:1}"; do
-        private_put "$file" <"$scratch/port/${file##*/}" || fail '更新客户端配置失败，正在回退'
+        private_put "$file" <"$scratch/port/${file##*/}" || fail '更新客戶端配置失敗，正在回退'
     done
     publish_profile_batch "$scratch/port" "$domain" false "${published[@]}"
     port_backup='' publish_inode=''
     finish_profile_batch 0
-    fw_commit || fail '节点端口已更新，无法提交 UFW 记录，将在下次操作时检查'
+    fw_commit || fail '節點埠已更新，無法提交 UFW 記錄，將在下次操作時檢查'
     if [[ $fw_mode == smart ]]; then fw_prune "$old_port/$transport"; fi
-    printf '%s 端口已从 %s 改为 %s/%s。备份位于 %s\n' "$kind" "$old_port" "$new_port" "$transport" "$backup"
-    echo '请核对云防火墙，从客户端重新导入受影响的节点并复测。'
+    printf '%s 埠已從 %s 改為 %s/%s。備份位於 %s\n' "$kind" "$old_port" "$new_port" "$transport" "$backup"
+    echo '請核對雲防火牆，從客戶端重新匯入受影響的節點並複測。'
     if [[ $kind == reality ]]; then
         if [[ -n ${domain:-} && -r $caddyfile ]] && fixed_subscription_block "$(site_block "$domain")"; then
-            echo '固定 HTTPS 订阅地址仍使用 TCP 8443，请在客户端刷新订阅。'
+            echo '固定 HTTPS 訂閱地址仍使用 TCP 8443，請在客戶端重新整理訂閱。'
         else
-            echo '若订阅使用 REALITY 入口，请在「客户端与订阅」→「发布五协议单节点及聚合订阅」查看并更新订阅地址。'
+            echo '若訂閱使用 REALITY 入口，請在「客戶端與訂閱」→「釋出五協議單節點及聚合訂閱」檢視並更新訂閱地址。'
         fi
     fi
 }
@@ -987,41 +987,41 @@ change_five_address() {
     local links=() files=() published=()
     config=$(cfg "$five")
     dir="$(dirname -- "$config")/profiles"
-    [[ -s $config && -s $dir/all.json ]] || fail '请先完成五协议安装'
+    [[ -s $config && -s $dir/all.json ]] || fail '請先完成五協議安裝'
     old=$(jq -er '[.outbounds[] | select(has("server_port")) | .server] | unique |
-        if length == 1 then .[0] else error("节点地址不一致") end' "$dir/all.json")
+        if length == 1 then .[0] else error("節點地址不一致") end' "$dir/all.json")
     host=$requested
     case "$requested" in
         --ipv4|--ipv6) host=$(detect_public_address "${requested: -1}") || exit 1 ;;
     esac
     valid_node_address "$host"
-    if [[ $host == "$old" ]]; then printf '节点已使用 %s。\n' "$host"; return; fi
+    if [[ $host == "$old" ]]; then printf '節點已使用 %s。\n' "$host"; return; fi
     bind=0.0.0.0; uri=$host; old_uri=$old
     if [[ $host == *:* ]]; then bind=::; uri="[$host]"; fi
     if [[ $old == *:* ]]; then old_uri="[$old]"; fi
     jq -e --arg bind "$bind" '.inbounds | length == 5 and all(.[]; .listen == $bind)' "$config" >/dev/null ||
-        fail '当前五协议监听未配置为所选地址族。请先配置相应监听，再刷新节点地址'
-    printf '原节点地址 %s\n新节点地址 %s\n' "$old" "$host"
-    printf '将更新链接及已发布订阅，请确认新地址可从公网访问。\n'
-    jc_confirm '确认刷新？' || { echo '已取消刷新。'; return; }
+        fail '當前五協議監聽未配置為所選地址族。請先配置相應監聽，再重新整理節點地址'
+    printf '原節點地址 %s\n新節點地址 %s\n' "$old" "$host"
+    printf '將更新連結及已發布訂閱，請確認新地址可從公網訪問。\n'
+    jc_confirm '確認重新整理？' || { echo '已取消重新整理。'; return; }
 
     mkdir "$scratch/address"
     mapfile -t links <"$dir/links.txt"
-    [[ ${#links[@]} == ${#kinds[@]} ]] || fail '五协议链接文件不完整'
+    [[ ${#links[@]} == ${#kinds[@]} ]] || fail '五協議連結檔案不完整'
     for i in "${!kinds[@]}"; do
         label=${kinds[i]}
         link=${links[i]}
         if [[ $label == vmess ]]; then
-            [[ $link == vmess://* ]] || fail 'VMess 链接格式无效'
+            [[ $link == vmess://* ]] || fail 'VMess 連結格式無效'
             links[i]=$(printf '%s\n' "${link#vmess://}" | jq -Rer --arg old "$old" --arg host "$host" '
-                @base64d | fromjson | if .add == $old then .add=$host else error("节点地址不一致") end |
+                @base64d | fromjson | if .add == $old then .add=$host else error("節點地址不一致") end |
                 "vmess://" + (tojson | @base64)')
         else
             scheme=$label
             case "$label" in reality) scheme=vless ;; hy2) scheme=hysteria2 ;; esac
             authority=${link%%\?*}
             [[ $link == "$scheme://"*"@"*"?"* && ${authority##*@} == "$old_uri:"* ]] ||
-                fail '分享链接的协议或地址不一致'
+                fail '分享連結的協議或地址不一致'
             links[i]="${authority%@*}@$uri:${authority##*:}?${link#*\?}"
         fi
         { printf '%s\n' "${links[i]}" | base64 -w0; printf '\n'; } >"$scratch/address/$label.sub"
@@ -1035,7 +1035,7 @@ change_five_address() {
         jq -e --arg old "$old" --arg host "$host" --arg label "$label" '
             [.outbounds[] | select(has("server_port"))] as $nodes |
             if ($nodes | length) != (if $label == "all" then 5 else 1 end) or
-               any($nodes[]; .server != $old) then error("客户端配置地址不一致")
+               any($nodes[]; .server != $old) then error("客戶端配置地址不一致")
             else .outbounds |= map(if has("server_port") then .server=$host else . end) end
         ' "$dir/$label.json" >"$scratch/address/$label.json"
         check "$scratch/address/$label.json"
@@ -1057,13 +1057,13 @@ change_five_address() {
     address_paths=("${files[@]}")
     address_backup=$backup
     for file in "${files[@]}"; do
-        private_put "$file" <"$scratch/address/${file##*/}" || fail '更新客户端配置失败，正在回退'
+        private_put "$file" <"$scratch/address/${file##*/}" || fail '更新客戶端配置失敗，正在回退'
     done
     publish_profile_batch "$scratch/address" "$domain" false "${published[@]}"
     address_backup='' publish_inode=''
     finish_profile_batch 0
-    printf '节点地址已刷新。备份位于 %s\n' "$backup"
-    echo '请重新导入节点或刷新订阅，并核对订阅域名的 A/AAAA 记录。'
+    printf '節點地址已重新整理。備份位於 %s\n' "$backup"
+    echo '請重新匯入節點或重新整理訂閱，並核對訂閱域名的 A/AAAA 記錄。'
 }
 
 print_link() { printf '%s%s%s\n' "$yellow" "$1" "$reset"; }
@@ -1086,7 +1086,7 @@ refresh_five_aliases() {
     local dir=$1 i label link
     local links=()
     mapfile -t links <"$dir/links.txt"
-    [[ ${#links[@]} == ${#aliases[@]} ]] || fail '五协议链接文件不完整'
+    [[ ${#links[@]} == ${#aliases[@]} ]] || fail '五協議連結檔案不完整'
     for i in "${!aliases[@]}"; do
         link=${links[i]}
         if [[ $link == vmess://* ]]; then
@@ -1166,19 +1166,19 @@ five_share() {
     set_node_aliases
     domain=$(jq -r '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$(cfg "$five")")
     if [[ -z $domain ]]; then
-        [[ ${1:-} != --publish ]] || fail '无自有域名模式请使用本地配置导出'
+        [[ ${1:-} != --publish ]] || fail '無自有域名模式請使用本地配置匯出'
         refresh_five_aliases "$dir"
         local fingerprint
         mapfile -t links <"$dir/links.txt"
         if [[ ${1:-} == --v2rayn ]]; then
-            echo '兼容链接会让 TUIC 和 AnyTLS 跳过服务器证书验证。请仅在确认风险后导入。'
+            echo '相容連結會讓 TUIC 和 AnyTLS 跳過伺服器憑證驗證。請僅在確認風險後匯入。'
             jc_confirm '產生相容連結？' N || return 0
             fingerprint=$(openssl x509 -in "$(dirname -- "$dir")/local-tls.crt" -outform DER |
-                sha256sum | cut -d' ' -f1) || fail '无法读取服务器证书指纹'
+                sha256sum | cut -d' ' -f1) || fail '無法讀取伺服器憑證指紋'
             links[2]="${links[2]%#*}&pinSHA256=$fingerprint#${links[2]##*#}"
             links[3]="${links[3]%#*}&allow_insecure=1#${links[3]##*#}"
             links[4]="${links[4]%#*}&insecure=1#${links[4]##*#}"
-            echo 'HY2 链接包含证书指纹。请用 v2rayN 导入后分别测试连接。'
+            echo 'HY2 連結包含憑證指紋。請用 v2rayN 匯入後分別測試連線。'
         else
             printf '建議透過 SSH 下載並匯入 %s/all.json；HY2、TUIC 與 AnyTLS 已固定伺服器公鑰。\n' "$dir"
             echo 'VLESS、VMess 可直接匯入連結。若使用其他三項的 QR Code，請在客戶端設定伺服器憑證。'
@@ -1186,28 +1186,28 @@ five_share() {
         if $picker; then
             share_picker '' "${links[@]}"
         else
-            printf '五协议节点链接与二维码（含凭据）\n'
+            printf '五協議節點連結與二維碼（含憑據）\n'
             for link in "${links[@]}"; do
                 printf '\n[%s]\n' "${aliases[i]}"
                 show_qr "$link"
                 i=$((i+1))
             done
-            printf '\n全部节点链接（每行一个）\n'
+            printf '\n全部節點連結（每行一個）\n'
             for link in "${links[@]}"; do print_link "$link"; done
         fi
-        printf '\n本地 sing-box 配置（通过 SSH 下载）\n'
+        printf '\n本地 sing-box 配置（透過 SSH 下載）\n'
         for i in "${!kinds[@]}"; do
             printf '  %-25s %s/%s.json\n' "${aliases[i]}" "$dir" "${kinds[i]}"
         done
-        printf '  五协议聚合：%s/all.json\n' "$dir"
-        printf '  服务器证书：%s/local-tls.crt\n' "$(dirname -- "$dir")"
-        echo '本模式通过本地配置导入。HTTPS 单节点和聚合订阅请使用自有域名模式。'
+        printf '  五協議聚合：%s/all.json\n' "$dir"
+        printf '  伺服器憑證：%s/local-tls.crt\n' "$(dirname -- "$dir")"
+        echo '本模式透過本地配置匯入。HTTPS 單節點和聚合訂閱請使用自有域名模式。'
         return
     fi
-    [[ ${1:-} != --v2rayn ]] || fail '兼容链接仅用于无自有域名模式'
+    [[ ${1:-} != --v2rayn ]] || fail '相容連結僅用於無自有域名模式'
     valid_domain "$domain"
     reality_port=$(jq -er '.inbounds[0].listen_port' "$(cfg "$five")")
-    port_number "$reality_port" || fail 'REALITY 端口无效'
+    port_number "$reality_port" || fail 'REALITY 埠無效'
     handshake=$(jq -er '.inbounds[0].tls.reality.handshake.server' "$(cfg "$five")")
     block=''
     if [[ -r $caddyfile ]]; then block=$(site_block "$domain"); fi
@@ -1221,7 +1221,7 @@ five_share() {
     refresh_five_aliases "$dir"
     if [[ ${1:-} == --publish ]]; then
         if [[ $block != *"handle_path $prefix/*"* ]]; then
-            [[ $(grep -cxF "$domain:8443 {" "$caddyfile") == 1 ]] || fail '未找到唯一的 8443 站点'
+            [[ $(grep -cxF "$domain:8443 {" "$caddyfile") == 1 ]] || fail '未找到唯一的 8443 站點'
             auth_block
             cat >"$scratch/block" <<CADDY
     handle_path $prefix/* {
@@ -1248,40 +1248,40 @@ CADDY
         if $fixed; then enable_fixed_subscription "$domain"; fi
         publish_profile_batch "$dir" "$domain" "$fixed" "${published[@]}"
         if $fixed; then
-            fw_commit || fail '无法保存 HTTPS 订阅防火墙规则'
-            echo '固定订阅入口使用 TCP 8443。请核对云防火墙并从外网验证 HTTPS 订阅。'
+            fw_commit || fail '無法儲存 HTTPS 訂閱防火牆規則'
+            echo '固定訂閱入口使用 TCP 8443。請核對雲防火牆並從外網驗證 HTTPS 訂閱。'
         fi
         site_backup='' publish_inode=''
         finish_profile_batch 0
     fi
-    printf '%s链接和二维码含节点凭据，请勿公开分享。%s\n' "$yellow" "$reset"
+    printf '%s連結和二維碼含節點憑據，請勿公開分享。%s\n' "$yellow" "$reset"
     if ! $picker; then
         while IFS= read -r link; do
             label=${kinds[i]}
             printf '\n%s[%s]%s\n' "$accent" "${aliases[i]}" "$reset"
             show_qr "$link"
             if [[ ${1:-} == --publish ]]; then
-                printf '订阅 '; print_link "$url$prefix/$label.sub"
+                printf '訂閱 '; print_link "$url$prefix/$label.sub"
                 printf 'sing-box '; print_link "$url$prefix/$label.json"
             fi
             i=$((i+1))
         done <"$dir/links.txt"
-        printf '\n%s全部节点链接%s\n' "$accent" "$reset"
+        printf '\n%s全部節點連結%s\n' "$accent" "$reset"
         while IFS= read -r link; do print_link "$link"; done <"$dir/links.txt"
     fi
     if [[ ${1:-} == --publish ]]; then
-        printf '\n%s聚合订阅，用户名 lax%s\n' "$accent" "$reset"
+        printf '\n%s聚合訂閱，使用者名稱 lax%s\n' "$accent" "$reset"
         if $picker; then print_link "$url$prefix/all.sub"; else show_qr "$url$prefix/all.sub"; fi
         if $fixed; then
             printf 'Mihomo YAML 訂閱 '; print_link "$url$prefix/all.yaml"
         else
-            echo '要取得可在換埠後繼續刷新的 Mihomo 訂閱，請選擇「啟用固定 HTTPS 訂閱入口」。'
+            echo '要取得可在換埠後繼續重新整理的 Mihomo 訂閱，請選擇「啟用固定 HTTPS 訂閱入口」。'
         fi
         printf '聚合 sing-box JSON '; print_link "$url$prefix/all.json"
         if $fixed && [[ $handshake == 127.0.0.1 ]]; then
             local legacy_url="https://$domain"
             if [[ $reality_port != 443 ]]; then legacy_url+=":$reality_port"; fi
-            printf '当前 REALITY 入口（旧订阅可继续使用） '; print_link "$legacy_url$prefix/all.sub"
+            printf '當前 REALITY 入口（舊訂閱可繼續使用） '; print_link "$legacy_url$prefix/all.sub"
         fi
     fi
     if $picker; then
@@ -1300,46 +1300,46 @@ five_certificate_path() {
 five_certificate() {
     local config cert
     config=$(cfg "$five")
-    [[ -s $config ]] || fail '请先完成五协议部署'
-    cert=$(five_certificate_path "$config") || fail '配置里没有可读取的 TLS 证书路径'
-    [[ -r $cert ]] || fail '找不到配置使用的 TLS 证书文件'
-    printf '证书文件：%s\n' "$cert"
+    [[ -s $config ]] || fail '請先完成五協議部署'
+    cert=$(five_certificate_path "$config") || fail '配置裡沒有可讀取的 TLS 憑證路徑'
+    [[ -r $cert ]] || fail '找不到配置使用的 TLS 憑證檔案'
+    printf '憑證檔案：%s\n' "$cert"
     openssl x509 -in "$cert" -noout -subject -issuer -startdate -enddate ||
-        fail '无法读取证书信息'
+        fail '無法讀取憑證資訊'
     if ! openssl x509 -in "$cert" -noout -checkend 0 >/dev/null; then
-        fail '本机 TLS 证书已过期'
+        fail '本機 TLS 憑證已過期'
     fi
     if openssl x509 -in "$cert" -noout -checkend 1209600 >/dev/null; then
-        printf '%s\n' '本机证书距离到期超过 14 天。'
+        printf '%s\n' '本機憑證距離到期超過 14 天。'
     else
-        printf '%s\n' '本机证书将在 14 天内到期。'
+        printf '%s\n' '本機憑證將在 14 天內到期。'
     fi
 }
 
 five_check() {
     local config
     config=$(cfg "$five")
-    [[ -s $config ]] || fail '请先完成五协议部署'
-    [[ -x $core ]] || fail '找不到 sing-box 内核'
-    check "$config" || fail '服务端配置校验失败'
-    printf '%s\n' '当前服务端配置通过 sing-box check。'
+    [[ -s $config ]] || fail '請先完成五協議部署'
+    [[ -x $core ]] || fail '找不到 sing-box 核心'
+    check "$config" || fail '服務端配置校驗失敗'
+    printf '%s\n' '當前服務端配置透過 sing-box check。'
 }
 
 five_control() {
-    [[ -s $(cfg "$five") ]] || fail '请先完成五协议部署'
+    [[ -s $(cfg "$five") ]] || fail '請先完成五協議部署'
     case $1 in
         restart)
             five_check
-            restart_managed "$five" || fail '重启或监听检查失败，请查看运行日志'
-            printf '%s\n' '五协议服务已重启，节点端口均已监听。' ;;
+            restart_managed "$five" || fail '重啟或監聽檢查失敗，請檢視執行日誌'
+            printf '%s\n' '五協議服務已重啟，節點埠均已監聽。' ;;
         stop)
-            systemctl stop "$five" || fail '停止五协议服务失败'
-            printf '%s\n' '五协议服务已停止。' ;;
+            systemctl stop "$five" || fail '停止五協議服務失敗'
+            printf '%s\n' '五協議服務已停止。' ;;
     esac
 }
 
 five_summary() {
-    local brief=${1:-} config rows domain cert expiry now days cert_color='' port handshake block
+    local brief=${1:-} config rows domain cert expiry now days cert_state='' cert_color='' port handshake block
     config=$(cfg "$five")
     if [[ $brief != --brief ]]; then
         rows=$(jq -er '
@@ -1349,10 +1349,10 @@ five_summary() {
              .listen_port, (if .type == "vless" then
                 (.tls.server_name // "" | select(test("^[A-Za-z0-9.-]*$")))
              else "" end)] | @tsv
-        ' "$config" 2>/dev/null) || { echo ' 无法读取五协议节点配置。'; return; }
+        ' "$config" 2>/dev/null) || { echo ' 無法讀取五協議節點配置。'; return; }
         local name transport sni
         if [[ ${JC_MENU_ACTIVE:-} == 1 ]]; then
-            printf ' %s協定         傳輸  連接埠%s\n' "$muted" "$reset"
+            printf ' %s協定         傳輸  連線埠%s\n' "$muted" "$reset"
         fi
         while IFS=$'\t' read -r name transport port sni; do
             if [[ ${JC_MENU_ACTIVE:-} == 1 ]]; then
@@ -1371,14 +1371,18 @@ five_summary() {
         expiry=$(date -u -d "${expiry#notAfter=}" +%s 2>/dev/null); then
         now=$(date -u +%s)
         if (( expiry <= now )); then
-            printf ' TLS 证书     %s已过期%s\n' "$red" "$reset"
+            printf ' TLS 憑證     %s已過期%s\n' "$red" "$reset"
         else
             days=$(( (expiry - now + 86399) / 86400 ))
-            if (( days <= 14 )); then cert_color=$yellow; else cert_color=$green; fi
-            printf ' TLS 证书     %s距到期约 %s 天%s\n' "$cert_color" "$days" "$reset"
+            if (( days <= 14 )); then
+                cert_state=即將到期; cert_color=$yellow
+            else
+                cert_state=有效; cert_color=$green
+            fi
+            printf ' TLS 憑證     %s%s%s%s · 剩餘 %s 天%s\n' "$cert_color" "$cert_state" "$reset" "${muted:-}" "$days" "$reset"
         fi
     else
-        printf ' TLS 证书     %s无法读取有效期%s\n' "$yellow" "$reset"
+        printf ' TLS 憑證     %s無法讀取有效期%s\n' "$yellow" "$reset"
     fi
 
     block=''
@@ -1391,21 +1395,21 @@ five_summary() {
         handshake=$(jq -r '.inbounds[] | select(.type=="vless") | .tls.reality.handshake.server' "$config")
         if fixed_subscription_block "$block"; then
             if [[ $brief == --brief ]]; then
-                printf ' HTTPS 订阅   %s已发布（固定入口）%s\n' "$green" "$reset"
+                printf ' HTTPS 訂閱   %s已發布（固定入口）%s\n' "$green" "$reset"
             else
-                printf ' HTTPS 订阅   %s已发布 · TCP 8443（固定入口）%s\n' "$green" "$reset"
+                printf ' HTTPS 訂閱   %s已發布 · TCP 8443（固定入口）%s\n' "$green" "$reset"
             fi
         elif [[ $handshake == 127.0.0.1 ]]; then
             if [[ $brief == --brief ]]; then
-                printf ' HTTPS 订阅   %s已发布%s\n' "$green" "$reset"
+                printf ' HTTPS 訂閱   %s已發布%s\n' "$green" "$reset"
             else
-                printf ' HTTPS 订阅   %s已发布 · TCP %s%s\n' "$green" "$port" "$reset"
+                printf ' HTTPS 訂閱   %s已發布 · TCP %s%s\n' "$green" "$port" "$reset"
             fi
         else
-            printf ' HTTPS 订阅   %s固定入口未启用%s\n' "${yellow:-}" "$reset"
+            printf ' HTTPS 訂閱   %s固定入口未啟用%s\n' "${yellow:-}" "$reset"
         fi
     else
-        printf ' HTTPS 订阅   %s未发布%s\n' "${muted:-}" "$reset"
+        printf ' HTTPS 訂閱   %s尚未發布%s\n' "${muted:-}" "$reset"
     fi
 }
 
@@ -1432,11 +1436,11 @@ command_name=${1:---help}
 case "$command_name" in --help|-h) help_text; exit 0;; esac
 if [[ $command_name == five-service ]]; then printf '%s\n' "$five"; exit 0; fi
 shift
-[[ $OSTYPE == linux* && $EUID == 0 ]] || fail '请在 Ubuntu/Debian VPS 的 root 会话中运行'
+[[ $OSTYPE == linux* && $EUID == 0 ]] || fail '請在 Ubuntu/Debian VPS 的 root 會話中執行'
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/ui.sh"
 if [[ ${JC_MENU_ACTIVE:-} == 1 ]]; then jc_ui_theme menu; else jc_ui_theme command; fi
 if [[ $command_name == reality-probe ]]; then
-    [[ $# == 1 || $# == 2 ]] || fail '缺少 REALITY 目标域名'
+    [[ $# == 1 || $# == 2 ]] || fail '缺少 REALITY 目標域名'
     valid_domain "$1"
     if [[ $# == 2 ]]; then valid_domain "$2"; fi
     reality_target_ready "$@"
@@ -1457,7 +1461,7 @@ case "$command_name" in
     five-check) [[ $# == 0 ]] || fail '用法 five-check'; five_check; exit ;;
 esac
 exec 9>/run/lock/sing-box-yg-plus.lock
-flock -n 9 || fail '另一个 JC 操作正在运行'
+flock -n 9 || fail '另一個 JC 操作正在執行'
 scratch=$(mktemp -d)
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/firewall.sh"
 trap cleanup EXIT
@@ -1472,23 +1476,23 @@ case "$command_name" in
     firewall-status) [[ $# == 0 ]] || fail '用法 firewall-status'; fw_report ;;
     firewall-cleanup)
         [[ $# == 0 ]] || fail '用法 firewall-cleanup'
-        [[ ! -e $(cfg "$five") ]] || fail '请先卸载 JC 节点'
+        [[ ! -e $(cfg "$five") ]] || fail '請先解除安裝 JC 節點'
         fw_prune ;;
-    pick-port) [[ $# -ge 1 ]] || fail '缺少传输协议'; pick_port "$@";;
+    pick-port) [[ $# -ge 1 ]] || fail '缺少傳輸協議'; pick_port "$@";;
     validate-install)
-        [[ $# -ge 2 && $# -le 4 ]] || fail '缺少域名或公网节点地址'
+        [[ $# -ge 2 && $# -le 4 ]] || fail '缺少域名或公網節點地址'
         if [[ $1 != - ]]; then valid_domain "$1"; fi
         valid_node_address "$2"
         parse_five_ports "${3:-}"
         if [[ -n ${4:-} ]]; then
-            [[ $4 =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]] || fail 'UUID 格式无效'
+            [[ $4 =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]] || fail 'UUID 格式無效'
         fi ;;
     packages) packages "$@";;
     uninstall) [[ $# == 0 ]] || fail '用法 uninstall'; uninstall;;
     site)
         [[ $# == 1 ]] || fail '用法 site DOMAIN'
         site "$1"
-        fw_commit || fail '无法保存证书防火墙规则'
+        fw_commit || fail '無法儲存憑證防火牆規則'
         site_backup='';;
     status)
         [[ $# -le 1 ]] || fail '用法 status [DOMAIN]'
@@ -1508,7 +1512,7 @@ case "$command_name" in
         [[ $# == 1 && ( $1 == restart || $1 == stop ) ]] || fail '用法 five-control restart|stop'
         five_control "$1" ;;
     five)
-        [[ $# -ge 2 ]] || fail '缺少域名或公网节点地址'
+        [[ $# -ge 2 ]] || fail '缺少域名或公網節點地址'
         host=$1; arg=$2; port_text=''; uuid_text=''; reality_target=''; preset_names=''; reality_sni=''; prepare_site=''
         shift 2
         while (( $# )); do
@@ -1520,8 +1524,8 @@ case "$command_name" in
                 --reality-target) reality_target=$2;;
                 --preset-names) preset_names=$2;;
                 --reality-sni) reality_sni=$2;;
-                --prepare-site) [[ $2 == yes && $host != - ]] || fail '证书准备需要自有域名'; prepare_site=$2;;
-                *) fail "未知参数 $1";;
+                --prepare-site) [[ $2 == yes && $host != - ]] || fail '憑證準備需要自有域名'; prepare_site=$2;;
+                *) fail "未知引數 $1";;
             esac
             shift 2
         done

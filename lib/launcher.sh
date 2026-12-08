@@ -20,7 +20,7 @@ jc_switch_bundle() (
     if [[ $next == --rollback ]]; then
         next=$previous
         if [[ -z $next ]]; then
-            printf '没有可回退的本地 JC 版本。\n' >&2
+            printf '沒有可回退的本地 JC 版本。\n' >&2
             return 1
         fi
     fi
@@ -32,7 +32,7 @@ jc_switch_bundle() (
     trap 'rm -f -- "$temp"' EXIT
     printf '%s\n%s\n' "$next" "$current" >"$temp" &&
         mv -fT -- "$temp" "$jc_root/active" || return 1
-    printf 'jc 当前本地版本：%s\n' "${next%-*}"
+    printf 'SingDeck 本機版本：%.7s\n' "${next%-*}"
 )
 
 jc_install_launcher() (
@@ -40,7 +40,7 @@ jc_install_launcher() (
     if [[ -e $jc_launcher || -L $jc_launcher ]] &&
        ! { [[ -f $jc_launcher && ! -L $jc_launcher ]] &&
            grep -qxF -e '# Managed by JC' -e '# Managed by Lauritz Duo' "$jc_launcher"; }; then
-        printf '发现其他程序使用 %s，保留原文件。\n' "$jc_launcher" >&2
+        printf '發現其他程式使用 %s，保留原檔案。\n' "$jc_launcher" >&2
         return 1
     fi
     trap '[[ -z $stage ]] || rm -rf -- "$stage"; [[ -z $temp ]] || rm -f -- "$temp"' EXIT
@@ -49,7 +49,7 @@ jc_install_launcher() (
             touch "$jc_root/.managed-by-jc" || return 1
         fi
         if [[ -L $jc_root || ! -f $jc_root/.managed-by-jc ]]; then
-            printf '无法确认 %s 由 JC 管理。\n' "$jc_root" >&2
+            printf '無法確認 %s 由 JC 管理。\n' "$jc_root" >&2
             return 1
         fi
         mkdir -p -m 750 -- "$jc_root/versions" || return 1
@@ -72,7 +72,7 @@ jc_install_launcher() (
         cat <<'JC'
 if ! IFS= read -r id <"$root/active" ||
    [[ ! $id =~ ^(main|[0-9a-f]{40})-[0-9a-f]{64}$ ]]; then
-    printf '找不到有效的本地 JC 版本，请重新安装管理入口。\n' >&2
+    printf '找不到有效的本地 JC 版本，請重新安裝管理入口。\n' >&2
     exit 1
 fi
 exec bash "$root/versions/$id/bootstrap.sh" --installed "$@"
@@ -80,5 +80,5 @@ JC
     } >"$temp" || return 1
     if [[ -x $jc_launcher ]] && cmp -s -- "$temp" "$jc_launcher"; then return 0; fi
     chmod 0755 "$temp" && mv -fT -- "$temp" "$jc_launcher" || return 1
-    printf '已安装本地 jc 快捷命令。\n'
+    printf '已安裝本地 jc 快捷命令。\n'
 )

@@ -69,7 +69,7 @@ systemctl() {
         is-active) kill -0 "$(cat "$test_dir/core.pid")" ;;
         restart|start)
             if [[ -s $test_dir/core.pid ]]; then
-                local old
+                local old attempt
                 old=$(cat "$test_dir/core.pid")
                 kill "$old" || return 1
                 for ((attempt=0; attempt<100; attempt++)); do
@@ -241,6 +241,20 @@ verify_dual
 v6=2606:4700::102
 ip -6 address add "$v6/128" dev lo nodad
 change_five_address "$v6" <<<y
+verify_dual
+verify_yaml
+# 第二份 YAML 寫入失敗時，兩個固定網址及原本的 all.yaml 必須維持原批次。
+if (
+    scratch=$(mktemp -d "$test_dir/failed-family.XXXXXX")
+    trap cleanup EXIT
+    eval "$(declare -f render_mihomo | sed '1s/render_mihomo/render_original/')"
+    render_mihomo() {
+        if [[ ${2:-} == *:* ]]; then touch "$test_dir/failed-second-family"; return 1; fi
+        render_original "$@"
+    }
+    change_five_address 1.0.0.2 <<<y
+); then exit 1; fi
+[[ -e $test_dir/failed-second-family ]]
 verify_dual
 verify_yaml
 cp "$test_dir/nodes.yaml" "$test_dir/last-good"

@@ -17,11 +17,11 @@ journalctl() { echo 'ACME example.com validation failed'; }
 
 ready=yes listening=no
 output=$(wait_for_certificate "$domain" 1)
-[[ $output == *'证书已就绪'* ]]
+[[ $output == *'憑證已就緒'* ]]
 
 ready=no
 if output=$(wait_for_certificate "$domain" 1 2>&1); then exit 1; fi
-[[ $output == *'TCP 80 未监听'* ]]
+[[ $output == *'TCP 80 未監聽'* ]]
 
 listening=yes
 if output=$(wait_for_certificate "$domain" 1 2>&1); then exit 1; fi

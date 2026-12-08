@@ -68,12 +68,12 @@ for scenario in unavailable install-failure start-failure success; do
     case "$scenario" in
         unavailable)
             [[ $code == 1 && $(cat "$state/version") == 1.14.4 && ! -e $state/restarts ]]
-            grep -q '无法安装目标版本' "$state/log"
+            grep -q '無法安裝目標版本' "$state/log"
             ;;
         install-failure|start-failure)
             [[ $code == 1 && $(cat "$state/version") == 1.14.4 ]]
             [[ $(tail -1 "$state/restarts") == 1.14.4 ]]
-            grep -q '已恢复原 sing-box 版本' "$state/log"
+            grep -q '已恢復原 sing-box 版本' "$state/log"
             ;;
         success)
             [[ $code == 0 && $(cat "$state/version") == 1.14.3 ]]

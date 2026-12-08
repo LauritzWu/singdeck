@@ -94,7 +94,7 @@ if (
     echo 'Expected restart failure'
     exit 1
 fi
-grep -F '已恢复原监听端口和客户端配置' "$test_dir/rollback.log" >/dev/null || { cat "$test_dir/rollback.log"; exit 1; }
+grep -F '已恢復原監聽埠和客戶端配置' "$test_dir/rollback.log" >/dev/null || { cat "$test_dir/rollback.log"; exit 1; }
 [[ $(sha256sum "$dir/config.json" "$dir/profiles/links.txt" "$profiles/five/all.json") == "$before" ]]
 echo 'IPv6 URI, VMess, published profiles, and port rollback passed'
 if (change_five_address 1.0.0.1 <<<y) >/dev/null 2>&1; then
@@ -139,16 +139,16 @@ summary=$(five_summary)
 grep -Eq 'REALITY +TCP 28443 +SNI: example\.com' <<<"$summary"
 grep -Eq 'VMess WS +TCP 28444' <<<"$summary"
 grep -Eq 'Hysteria 2 +UDP 8445' <<<"$summary"
-grep -F '距到期约' <<<"$summary" >/dev/null
-grep -F '已发布 · TCP 28443' <<<"$summary" >/dev/null
+grep -F '即將到期 · 剩餘' <<<"$summary" >/dev/null
+grep -F '已發布 · TCP 28443' <<<"$summary" >/dev/null
 certificate=$(five_certificate)
 grep -Eq '^subject=.*example\.com' <<<"$certificate"
-grep -Fq '本机证书将在 14 天内到期' <<<"$certificate"
+grep -Fq '本機憑證將在 14 天內到期' <<<"$certificate"
 (
     core=$(command -v bash)
     before=$(sha256sum "$dir/config.json")
     output=$(five_check)
-    grep -Fq '配置通过 sing-box check' <<<"$output"
+    grep -Fq '配置透過 sing-box check' <<<"$output"
     systemctl() { printf '%s\n' "$*" >>"$test_dir/service-control"; }
     socket_ready() { [[ $1 == "$five" && $# == 6 ]]; }
     five_control restart
@@ -186,16 +186,16 @@ grep -F '#VLESS-REALITY-New%20York' "$dir/profiles/links.txt" >/dev/null
 sed -i '/^    bind 127\.0\.0\.1$/d' "$caddyfile"
 summary=$(five_summary)
 grep -Eq 'REALITY +TCP 443 +SNI: www\.microsoft\.com' <<<"$summary"
-grep -F '已发布 · TCP 8443（固定入口）' <<<"$summary" >/dev/null
+grep -F '已發布 · TCP 8443（固定入口）' <<<"$summary" >/dev/null
 brief=$(five_summary --brief)
-grep -F '已发布（固定入口）' <<<"$brief" >/dev/null
-grep -F '距到期约' <<<"$brief" >/dev/null
+grep -F '已發布（固定入口）' <<<"$brief" >/dev/null
+grep -F '即將到期 · 剩餘' <<<"$brief" >/dev/null
 if grep -Eq 'TCP|SNI|28443' <<<"$brief"; then
     echo 'The home summary displayed node details' >&2
     exit 1
 fi
 rm -- "$profiles/five/all.sub"
-grep -F '未发布' <<<"$(five_summary)" >/dev/null
+grep -F '尚未發布' <<<"$(five_summary)" >/dev/null
 
 scratch="$test_dir/scratch-preset"
 mkdir "$scratch"
@@ -220,7 +220,44 @@ if (five_share --publish) >/dev/null 2>&1; then
     exit 1
 fi
 
+# 透過真正的終端執行選項 1 的處理函式，檢查每個連結緊接其 QR 輸入。
+(
+    export root test_dir scratch JC_MENU_ACTIVE=1 NO_COLOR=1
+    {
+        printf '%s\n' 'set -euo pipefail' 'source <(sed "/^command_name=/,\$d" "$root/manager.sh")'
+        declare -f cfg private_profile_dir put
+        cat <<'MENU'
+five=$fixture
+qrencode() { local data; data=$(cat); printf 'QR %s\n' "$data"; }
+source "$root/lib/ui.sh"
+jc_ui_theme menu
+[[ -t 0 && -t 1 ]]
+five_share
+MENU
+    } >"$test_dir/menu-share.sh"
+    for fixture in "$five" "five-$ipv4"; do
+        export fixture
+        printf '0\n' | command timeout 15 script -qec 'bash "$test_dir/menu-share.sh"' /dev/null >"$test_dir/menu-share.out"
+        tr -d '\r' <"$test_dir/menu-share.out" | awk '/^QR / { if (substr($0,4) != prev) exit 1; print prev } {prev=$0}' >"$test_dir/qr-links"
+        cmp "$test_dir/$fixture/profiles/links.txt" "$test_dir/qr-links"
+        if grep -Fq '選擇節點 [Enter 返回]' "$test_dir/menu-share.out"; then exit 1; fi
+    done
+)
 show_qr() { printf 'QR %s\n' "$1"; }
+(
+    jc_ui_theme menu
+    aliases=(REALITY VMess HY2 TUIC AnyTLS)
+    links=(r v h t a)
+    picked=$(share_picker 'https://example.com/p' "${links[@]}" <<< $'3\n0')
+    [[ $(grep -c '^QR ' <<<"$picked") == 1 && $picked == *'QR h'* && $picked == *'/hy2.sub'* ]]
+    picked=$(share_picker '' "${links[@]}" <<< $'6\n0')
+    [[ $picked == *$'r\nv\nh\nt\na'* ]]
+    if grep -q '^QR ' <<<"$picked"; then exit 1; fi
+    picked=$(share_picker '' "${links[@]}" <<< '')
+    if grep -q '^QR ' <<<"$picked"; then exit 1; fi
+    picked=$(share_picker 'https://example.com/p' "${links[@]}" <<< $'7\n0')
+    grep -Fxq 'QR https://example.com/p/all.sub' <<<"$picked"
+)
 output=$(five_share)
 [[ $output != *'insecure=1'* && $output == *"$dir/profiles/all.json"* ]]
 (
@@ -245,11 +282,11 @@ done
 for value in y Y; do
     output=$(five_share --v2rayn <<<"$value" 2>"$test_dir/confirm-prompt")
     [[ $(grep -c '^QR ' <<<"$output") == 5 ]]
-    grep -Fq '[Y/N]（回车默认 N）' "$test_dir/confirm-prompt"
+    grep -Fq '[Y/N]（Enter 預設 N）' "$test_dir/confirm-prompt"
 done
-jc_confirm '测试无效输入后确认？' <<< $'invalid\ny' 2>"$test_dir/confirm-prompt"
-grep -Fq '请输入 Y 或 N。' "$test_dir/confirm-prompt"
-if jc_confirm '测试输入已关闭？' </dev/null 2>/dev/null; then exit 1; fi
+jc_confirm '測試無效輸入後確認？' <<< $'invalid\ny' 2>"$test_dir/confirm-prompt"
+grep -Fq '請輸入 Y 或 N。' "$test_dir/confirm-prompt"
+if jc_confirm '測試輸入已關閉？' </dev/null 2>/dev/null; then exit 1; fi
 fingerprint=$(openssl x509 -in "$dir/local-tls.crt" -outform DER | sha256sum | cut -d' ' -f1)
 [[ $(grep -c '^QR ' <<<"$output") == 5 ]]
 grep -Eq "^hysteria2://.*&pinSHA256=$fingerprint#" <<<"$output"

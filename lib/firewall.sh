@@ -8,9 +8,9 @@ fw_pending=()
 fw_status=''
 
 fw_load_mode() {
-    if [[ -f $fw_dir/mode ]]; then read -r fw_mode <"$fw_dir/mode" || fail '无法读取防火墙管理模式'; fi
+    if [[ -f $fw_dir/mode ]]; then read -r fw_mode <"$fw_dir/mode" || fail '無法讀取防火牆管理模式'; fi
     fw_mode=${JC_FIREWALL_MODE:-$fw_mode}
-    [[ $fw_mode == smart || $fw_mode == manual ]] || fail '防火墙管理模式应为 smart 或 manual'
+    [[ $fw_mode == smart || $fw_mode == manual ]] || fail '防火牆管理模式應為 smart 或 manual'
 }
 
 fw_save_mode() {
@@ -47,12 +47,12 @@ fw_ssh_ports() {
 
 fw_report() {
     local state ssh_ports fail2ban
-    if fw_status_read; then state='已启用'; else
-        case $? in 2) state='未启用或未安装';; *) state='无法读取';; esac
+    if fw_status_read; then state='已啟用'; else
+        case $? in 2) state='未啟用或未安裝';; *) state='無法讀取';; esac
     fi
     ssh_ports=$(fw_ssh_ports | paste -sd, -) || ssh_ports=''
     fail2ban=$(systemctl is-active fail2ban 2>/dev/null) || true
-    printf 'UFW：%s · SSH 端口：%s · Fail2ban：%s\n' "$state" "${ssh_ports:-未知}" "${fail2ban:-未知}"
+    printf 'UFW：%s · SSH 埠：%s · Fail2ban：%s\n' "$state" "${ssh_ports:-未知}" "${fail2ban:-未知}"
 }
 
 # With a tag, match only our exact inbound allow rule. Without a tag, match
@@ -94,14 +94,14 @@ fw_open() {
     if [[ $proto == tcp ]]; then
         ssh_ports=$(fw_ssh_ports) || return 1
         if grep -qxF "$port" <<<"$ssh_ports"; then
-            printf 'TCP %s 已用于 SSH，JC 无法接管。\n' "$port" >&2
+            printf 'TCP %s 已用於 SSH，JC 無法接管。\n' "$port" >&2
             return 1
         fi
     fi
     fw_status_read || {
         rc=$?
         if (( rc == 2 )); then
-            printf '本机 UFW 未启用或未安装，请检查 %s 的入站规则。\n' "$key" >&2
+            printf '本機 UFW 未啟用或未安裝，請檢查 %s 的入站規則。\n' "$key" >&2
             return 0
         fi
         return 1
@@ -119,7 +119,7 @@ fw_open() {
         existing=$(fw_rule_number "$key" '' "$family") || return 1
         if [[ -n $existing ]]; then
             if [[ $existing != ALLOW ]]; then
-                printf '保留 IPv%s 上 %s 的既有 UFW %s 规则，请核对客户端连通性。\n' "$family" "$key" "$existing" >&2
+                printf '保留 IPv%s 上 %s 的既有 UFW %s 規則，請核對客戶端連通性。\n' "$family" "$key" "$existing" >&2
             fi
             continue
         fi
@@ -205,7 +205,7 @@ fw_rollback() {
     for path in "${fw_pending[@]}"; do
         [[ -f $path ]] || continue
         fw_remove "$path" rollback ||
-            printf 'UFW 回退待重试，规则记录位于 %s。\n' "$path" >&2
+            printf 'UFW 回退待重試，規則記錄位於 %s。\n' "$path" >&2
     done
 }
 
@@ -217,7 +217,7 @@ fw_recover() {
         # After an untrappable interruption, retain rules for configured or
         # listening services. Leave the record pending for a later retry.
         fw_remove "$path" recover ||
-            printf 'UFW 恢复待重试，规则记录位于 %s。\n' "$path" >&2
+            printf 'UFW 恢復待重試，規則記錄位於 %s。\n' "$path" >&2
     done
 }
 
@@ -229,7 +229,7 @@ fw_prune() {
         port=$fw_port proto=$fw_proto
         [[ -z $key || $key == "$port/$proto" ]] || continue
         fw_remove "$path" prune ||
-            printf 'UFW 清理待重试，规则记录位于 %s。\n' "$path" >&2
+            printf 'UFW 清理待重試，規則記錄位於 %s。\n' "$path" >&2
     done
 }
 
@@ -242,32 +242,32 @@ wait_for_certificate() {
     local domain=$1 started=$2 deadline=$((SECONDS + 90)) next_update=$((SECONDS + 15))
     local logs listeners
     if certificate_ready "$domain"; then
-        echo 'Caddy 公信证书已就绪。'
+        echo 'Caddy 公信憑證已就緒。'
         return 0
     fi
     listeners=$(ss -H -lnt '( sport = :80 )') || return 1
     if [[ -z $listeners ]]; then
-        printf '%s%s%s\n' "$red" '本机 TCP 80 未监听，Caddy 无法处理 HTTP 签发验证。' "$reset" >&2
+        printf '%s%s%s\n' "$red" '本機 TCP 80 未監聽，Caddy 無法處理 HTTP 簽發驗證。' "$reset" >&2
         return 1
     fi
-    echo '正在等待 Caddy 公信证书（最多约 90 秒）…'
+    echo '正在等待 Caddy 公信憑證（最多約 90 秒）…'
     while (( SECONDS < deadline )); do
         if ! systemctl is-active --quiet caddy; then break; fi
         if certificate_ready "$domain"; then
-            echo 'Caddy 公信证书已就绪。'
+            echo 'Caddy 公信憑證已就緒。'
             return 0
         fi
         if (( SECONDS >= next_update )); then
-            printf '仍在等待 %s 的签发结果…\n' "$domain"
+            printf '仍在等待 %s 的簽發結果…\n' "$domain"
             next_update=$((SECONDS + 15))
         fi
         sleep 1
     done
-    printf '%s%s%s\n' "$red" '证书暂未就绪。请核对域名 A/AAAA 记录和公网 TCP 80。修正后选 1 重试。' "$reset" >&2
+    printf '%s%s%s\n' "$red" '憑證暫未就緒。請核對域名 A/AAAA 記錄和公網 TCP 80。修正後選 1 重試。' "$reset" >&2
     logs=$(journalctl -u caddy --since "@$started" --no-pager -o cat 2>/dev/null | grep -F -- "$domain" | tail -n 8 || true)
     if [[ -z $logs ]]; then
         logs=$(journalctl -u caddy -n 8 --no-pager -o cat 2>/dev/null || true)
     fi
-    if [[ -n $logs ]]; then printf '\nCaddy 最近的日志\n%s\n' "$logs" >&2; fi
+    if [[ -n $logs ]]; then printf '\nCaddy 最近的日誌\n%s\n' "$logs" >&2; fi
     return 1
 }

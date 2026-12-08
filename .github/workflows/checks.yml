@@ -31,6 +31,8 @@ jobs:
           sha256sum --strict --check /tmp/jc.sha256
       - name: Check local launcher installation and rollback
         run: bash tests/launcher.sh
+      - name: Check script update verification and rollback
+        run: sudo bash tests/script-update.sh
       - name: Open the installed JC menu without network tools
         run: sudo bash tests/offline-menu.sh
       - name: Check fixed subscription URL and legacy migration

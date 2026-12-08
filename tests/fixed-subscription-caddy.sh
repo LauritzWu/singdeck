@@ -356,6 +356,18 @@ printf '\n# stale\n' >>"$profiles/five/ipv6.yaml"
 report=$(five_health)
 grep -Fq 'Mihomo IPv6：檔案缺漏、位址或內容異常' <<<"$report"
 grep -Fq 'Mihomo IPv4：五節點與群組內容一致' <<<"$report"
+mv "$profiles/five/ipv6.yaml" "$test_dir/missing.yaml"
+report=$(five_health)
+grep -Fq 'HTTPS IPv6：匿名已拒絕，但發布檔案缺漏或為空' <<<"$report"
+mv "$test_dir/missing.yaml" "$profiles/five/ipv6.yaml"
+# 在隔離測試站點移除認證，確認健檢會辨識匿名 200，且不回顯內容。
+cp "$caddyfile" "$test_dir/authenticated.Caddyfile"
+sed -i '/^[[:space:]]*basic_auth {/,+2d; /^[[:space:]]*basicauth {/,+2d' "$caddyfile"
+systemctl reload caddy
+report=$(five_health)
+[[ $(grep -c '匿名請求未收到 Basic 認證挑戰' <<<"$report") == 3 && $report != *'vless://'* ]]
+cp "$test_dir/authenticated.Caddyfile" "$caddyfile"
+systemctl reload caddy
 old_pid=$(cat "$test_dir/core.pid")
 kill "$old_pid"
 for ((attempt=0; attempt<100; attempt++)); do
@@ -370,4 +382,14 @@ report=$(five_health) || rc=$?
 five_control start
 report=$(five_health)
 [[ $(grep -c '服務已監聽' <<<"$report") == 5 ]]
+(
+    # 模擬 TCP 埠被其他 PID 佔用，保留其餘四個真實 socket。
+    ss() {
+        if [[ $* == *"sport = :5443"* ]]; then echo 'LISTEN 0 10 *:5443 *:* users:(("foreign",pid=9999999,fd=9))'
+        else command ss "$@"; fi
+    }
+    report=$(five_health)
+    grep -Fq 'VLESS-REALITY TCP：未找到屬於此服務的監聽' <<<"$report"
+    [[ $(grep -c '服務已監聽' <<<"$report") == 4 && $report != *foreign* ]]
+)
 echo 'Deployment health: TLS, auth challenges, authenticated content, five sockets, stopped/start and stale IPv6 passed'

@@ -1680,6 +1680,9 @@ health_https() {
     if [[ $code != 401 ]] || ! grep -Eiq '^www-authenticate:[[:space:]]*Basic([[:space:]]|$)' "$work/headers"; then
         printf '%s：異常，匿名請求未收到 Basic 認證挑戰\n' "$name"; return
     fi
+    if [[ ! -s $profiles/five/$file ]]; then
+        printf '%s：匿名已拒絕，但發布檔案缺漏或為空\n' "$name"; return
+    fi
     if [[ -z $auth ]]; then
         printf '%s：匿名已拒絕（401），帳密下載尚未驗證\n' "$name"; return
     fi

@@ -178,7 +178,7 @@ restart_managed() {
     ports=$(jq -er '.inbounds[] | select(.listen_port > 0) |
         "\(.listen_port)/\(if .type == "hysteria2" or .type == "tuic" then "udp" else "tcp" end)"' "$(cfg "$service")") || return 1
     mapfile -t listeners <<<"$ports"
-    systemctl restart "$service" && socket_ready "$service" "${listeners[@]}"
+    systemctl "${2:-restart}" "$service" && socket_ready "$service" "${listeners[@]}"
 }
 
 upgrade_managed() {
@@ -1630,9 +1630,146 @@ five_check() {
     printf '%s\n' '當前服務端配置透過 sing-box check。'
 }
 
+health_listeners() {
+    local config=$1 pid=$2 i port flag rows result
+    local names=(VLESS-REALITY 'VMess WS' 'Hysteria 2' TUIC AnyTLS)
+    for i in "${!node_types[@]}"; do
+        port=$(jq -er --arg type "${node_types[i]}" '
+            [.inbounds[] | select(.type==$type) | .listen_port] |
+            select(length==1) | .[0] | numbers' "$config" 2>/dev/null) || port=''
+        if ! port_number "$port"; then
+            printf '%s %s：埠設定無效或缺少\n' "${names[i]}" "${protocols[i]^^}"
+            continue
+        fi
+        flag=-lntp
+        if [[ ${protocols[i]} == udp ]]; then flag=-lnup; fi
+        if ! rows=$(ss -H "$flag" "( sport = :$port )" 2>/dev/null); then result=無法讀取監聽
+        elif [[ -z $rows ]]; then result=未監聽
+        elif [[ -z $pid ]]; then result=有監聽但無法確認服務歸屬
+        elif [[ $rows == *"pid=$pid,"* ]]; then result=服務已監聽
+        else result=未找到屬於此服務的監聽
+        fi
+        # Tab 後只放本機詳細資料；分享摘要只取前面的固定狀態文字。
+        printf '%s %s：%s\t埠 %s\n' "${names[i]}" "${protocols[i]^^}" "$result" "$port"
+    done
+}
+
+health_certificate() {
+    local cert dates start end now days
+    cert=$(five_certificate_path "$1" 2>/dev/null) &&
+        dates=$(openssl x509 -in "$cert" -noout -startdate -enddate 2>/dev/null) &&
+        start=$(date -u -d "$(sed -n 's/^notBefore=//p' <<<"$dates")" +%s 2>/dev/null) &&
+        end=$(date -u -d "$(sed -n 's/^notAfter=//p' <<<"$dates")" +%s 2>/dev/null) ||
+        { echo 'TLS 憑證：無法讀取有效期間'; return; }
+    now=$(date +%s)
+    days=$(( (end - now + 86399) / 86400 ))
+    if (( now < start )); then echo 'TLS 憑證：尚未生效'
+    elif (( now >= end )); then echo 'TLS 憑證：已過期'
+    elif (( days <= 14 )); then printf 'TLS 憑證：即將到期（剩餘 %d 天）\n' "$days"
+    else printf 'TLS 憑證：有效（剩餘 %d 天）\n' "$days"; fi
+}
+
+# 只探測本機 Caddy，保留 TLS 憑證驗證與 SNI。回應、密碼與原始錯誤不進入報告。
+health_https() {
+    local domain=$1 addr=$2 file=$3 name=$4 code
+    local args=(--noproxy '*' --connect-timeout 2 --max-time 5 -sS
+        --resolve "$domain:8443:$addr" "https://$domain:8443/profiles/five/$file")
+    if ! code=$(curl -q "${args[@]}" -D "$work/headers" -o /dev/null -w '%{http_code}' 2>/dev/null); then
+        printf '%s：本機 HTTPS／TLS 連線失敗\n' "$name"; return
+    fi
+    if [[ $code != 401 ]] || ! grep -Eiq '^www-authenticate:[[:space:]]*Basic([[:space:]]|$)' "$work/headers"; then
+        printf '%s：異常，匿名請求未收到 Basic 認證挑戰\n' "$name"; return
+    fi
+    if [[ ! -s $profiles/five/$file ]]; then
+        printf '%s：匿名已拒絕，但發布檔案缺漏或為空\n' "$name"; return
+    fi
+    if [[ -z $auth ]]; then
+        printf '%s：匿名已拒絕（401），帳密下載尚未驗證\n' "$name"; return
+    fi
+    if ! code=$(printf 'Authorization: Basic %s\n' "$auth" |
+        curl -q "${args[@]}" -H @- -o "$work/body" -w '%{http_code}' 2>/dev/null); then
+        printf '%s：認證下載連線失敗\n' "$name"
+    elif [[ $code == 401 || $code == 403 ]]; then printf '%s：帳密遭拒\n' "$name"
+    elif [[ $code == 200 ]] && cmp -s "$work/body" "$profiles/five/$file"; then
+        printf '%s：匿名已拒絕（401），帳密下載成功（200）且內容一致\n' "$name"
+    else printf '%s：下載狀態或內容異常\n' "$name"; fi
+}
+
+health_subscriptions() (
+    local config=$1 mode=$2 domain block family address file auth='' pass='' work
+    local all_json="${config%/*}/profiles/all.json"
+    domain=$(jq -r '.inbounds[] | select(.type=="vmess") | .tls.server_name // empty' "$config" 2>/dev/null) ||
+        { echo '訂閱：無法讀取設定'; return; }
+    if [[ -z $domain && -f ${config%/*}/local-tls.crt ]] && ! dual_profiles_exist; then
+        echo 'HTTPS／雙棧訂閱：自簽部署，使用本機匯出'; return
+    fi
+    if ! (valid_domain "$domain") >/dev/null 2>&1; then echo 'HTTPS／雙棧訂閱：訂閱網域設定無效'; return; fi
+    block=$(site_block "$domain" 2>/dev/null) || block=''
+    if [[ $block != *'handle_path /profiles/five/*'* && ! -e $profiles/five/all.sub ]] && ! dual_profiles_exist; then
+        echo 'HTTPS／雙棧訂閱：尚未發布'; return
+    fi
+    work=$(mktemp -d) || { echo '訂閱：無法建立私有暫存目錄'; return; }
+    trap 'rm -rf -- "$work"' EXIT
+    if [[ $mode == --login ]]; then
+        if IFS= read -rs -p '訂閱密碼（隱藏輸入，Enter 略過）：' pass && [[ -n $pass ]]; then
+            auth=$(printf 'lax:%s' "$pass" | base64 -w0)
+        fi
+        unset pass
+        printf '\n' >&2
+    fi
+    health_https "$domain" 127.0.0.1 all.sub 'HTTPS 認證（本機 Caddy）'
+    if ! dual_profiles_exist; then echo '雙棧 Mihomo：尚未啟用'; return; fi
+    if fixed_subscription_block "$block" && dual_listeners_ready "$config" >/dev/null 2>&1; then
+        echo '雙棧監聽：五個節點均已就緒'
+    else echo '雙棧監聽：固定入口或雙棧監聽未就緒'; fi
+    for family in 4 6; do
+        file="ipv$family.yaml"
+        if address=$(published_family_address "$family" 2>/dev/null) &&
+            { printf '# SingDeck IPv%s %s\n' "$family" "$address" && render_mihomo "$all_json" "$address"; } >"$work/expected" 2>/dev/null &&
+            cmp -s "$work/expected" "$profiles/five/$file"; then
+            printf 'Mihomo IPv%s：五節點與群組內容一致\n' "$family"
+        else
+            printf 'Mihomo IPv%s：檔案缺漏、位址或內容異常\n' "$family"
+        fi
+        if [[ $family == 4 ]]; then address=127.0.0.1; else address='[::1]'; fi
+        health_https "$domain" "$address" "$file" "HTTPS IPv$family"
+    done
+)
+
+five_health() {
+    local mode=${1:-} config state pid='' stopped=false
+    config=$(cfg "$five")
+    state=$(systemctl show -p ActiveState --value "$five" 2>/dev/null) || state=unknown
+    case "$state" in
+        active) echo '五協定服務：運行中'
+            pid=$(systemctl show -p MainPID --value "$five" 2>/dev/null) || pid=''
+            if [[ ! $pid =~ ^[1-9][0-9]*$ || $(readlink "/proc/$pid/exe" 2>/dev/null) != "$core" ]]; then pid=''; fi ;;
+        inactive|failed) echo '五協定服務：已停止或啟動失敗'; stopped=true ;;
+        activating|deactivating|reloading) echo '五協定服務：狀態切換中' ;;
+        *) echo '五協定服務：無法查詢' ;;
+    esac
+    if [[ -s $config ]]; then
+        if [[ -x $core ]] && check "$config" >/dev/null 2>&1; then echo '服務設定：通過校驗'
+        else echo '服務設定：無法通過校驗'; fi
+        health_listeners "$config" "$pid"
+        health_certificate "$config"
+        health_subscriptions "$config" "$mode"
+    else
+        echo '部署：找不到五協定設定，節點、憑證及訂閱未檢查'
+        stopped=false
+    fi
+    echo '公網 DNS、雲端防火牆與外部客戶端握手：待外部驗證'
+    if $stopped; then return 3; fi
+    return 0
+}
+
 five_control() {
     [[ -s $(cfg "$five") ]] || fail '請先完成五協議部署'
     case $1 in
+        start)
+            five_check
+            restart_managed "$five" start || fail '啟動或監聽檢查失敗，請檢視執行日誌'
+            echo '五協定服務已啟動，監聽檢查通過。' ;;
         restart)
             five_check
             restart_managed "$five" || fail '重啟或監聽檢查失敗，請檢視執行日誌'
@@ -1731,9 +1868,10 @@ SingDeck
   five-share [--publish [--fixed]|--v2rayn]
   five-port PROTOCOL PORT
   five-rotate uuid|hy2|tuic|anytls|all
-  five-control restart|stop
+  five-control start|restart|stop
   five-certificate
   five-check
+  five-health [--login]
   five-dual OTHER_FAMILY_IP
   five-address IP|--ipv4|--ipv6
 HELP
@@ -1765,6 +1903,9 @@ if [[ $command_name == five-summary ]]; then
 fi
 case "$command_name" in
     five-certificate) [[ $# == 0 ]] || fail '用法 five-certificate'; five_certificate; exit ;;
+    five-health)
+        [[ $# == 0 || ( $# == 1 && $1 == --login ) ]] || fail '用法 five-health [--login]'
+        five_health "$@"; exit ;;
     five-check) [[ $# == 0 ]] || fail '用法 five-check'; five_check; exit ;;
 esac
 exec 9>/run/lock/sing-box-yg-plus.lock
@@ -1822,7 +1963,7 @@ case "$command_name" in
     five-port) [[ $# == 2 ]] || fail '用法 five-port PROTOCOL PORT'; change_five_port "$@";;
     five-rotate) [[ $# == 1 ]] || fail '用法 five-rotate uuid|hy2|tuic|anytls|all'; rotate_five_credentials "$1";;
     five-control)
-        [[ $# == 1 && ( $1 == restart || $1 == stop ) ]] || fail '用法 five-control restart|stop'
+        [[ $# == 1 && ( $1 == start || $1 == restart || $1 == stop ) ]] || fail '用法 five-control start|restart|stop'
         five_control "$1" ;;
     five)
         [[ $# -ge 2 ]] || fail '缺少域名或公網節點地址'

@@ -67,7 +67,10 @@ show_qr() { print_link "$1"; }
 systemctl() {
     case "$1" in
         reload) caddy reload --config "$caddyfile" --adapter caddyfile ;;
-        show) cat "$test_dir/core.pid" ;;
+        show)
+            if [[ $2 == -p && $3 == ActiveState ]]; then
+                if [[ -s $test_dir/core.pid ]] && kill -0 "$(cat "$test_dir/core.pid")" 2>/dev/null; then echo active; else echo inactive; fi
+            else cat "$test_dir/core.pid"; fi ;;
         is-active) kill -0 "$(cat "$test_dir/core.pid")" ;;
         restart|start)
             if [[ -s $test_dir/core.pid ]]; then
@@ -335,3 +338,58 @@ recover_rotation "$pending"
 [[ $(active_hashes) == "$before" && ! -e $pending ]]
 verify_yaml
 echo 'Credential scopes, HTTPS refresh and rollback before/after publication passed'
+
+# 以真實 TLS、Basic Auth、sing-box 與核心 socket 診斷走訪完整健檢。
+anonymous=$(five_health)
+grep -Fq '帳密下載尚未驗證' <<<"$anonymous"
+wrong=$(five_health --login <<< 'wrong')
+[[ $(grep -c '帳密遭拒' <<<"$wrong") == 3 ]]
+report=$(five_health --login <<< "$password")
+[[ $(grep -c '服務已監聽' <<<"$report") == 5 ]]
+[[ $(grep -c '帳密下載成功（200）且內容一致' <<<"$report") == 3 ]]
+grep -Fq 'Mihomo IPv4：五節點與群組內容一致' <<<"$report"
+grep -Fq 'Mihomo IPv6：五節點與群組內容一致' <<<"$report"
+grep -Fq 'TLS 憑證：即將到期' <<<"$report"
+grep -Fq '待外部驗證' <<<"$report"
+[[ $report != *"$domain"* && $report != *"$password"* && $report != *"$v6"* && $report != *'://'* ]]
+printf '\n# stale\n' >>"$profiles/five/ipv6.yaml"
+report=$(five_health)
+grep -Fq 'Mihomo IPv6：檔案缺漏、位址或內容異常' <<<"$report"
+grep -Fq 'Mihomo IPv4：五節點與群組內容一致' <<<"$report"
+mv "$profiles/five/ipv6.yaml" "$test_dir/missing.yaml"
+report=$(five_health)
+grep -Fq 'HTTPS IPv6：匿名已拒絕，但發布檔案缺漏或為空' <<<"$report"
+mv "$test_dir/missing.yaml" "$profiles/five/ipv6.yaml"
+# 在隔離測試站點移除認證，確認健檢會辨識匿名 200，且不回顯內容。
+cp "$caddyfile" "$test_dir/authenticated.Caddyfile"
+sed -i '/^[[:space:]]*basic_auth {/,+2d; /^[[:space:]]*basicauth {/,+2d' "$caddyfile"
+systemctl reload caddy
+report=$(five_health)
+[[ $(grep -c '匿名請求未收到 Basic 認證挑戰' <<<"$report") == 3 && $report != *'vless://'* ]]
+cp "$test_dir/authenticated.Caddyfile" "$caddyfile"
+systemctl reload caddy
+old_pid=$(cat "$test_dir/core.pid")
+kill "$old_pid"
+for ((attempt=0; attempt<100; attempt++)); do
+    [[ -e /proc/$old_pid/exe ]] || break
+    sleep .05
+done
+[[ ! -e /proc/$old_pid/exe ]]
+rm "$test_dir/core.pid"
+rc=0
+report=$(five_health) || rc=$?
+[[ $rc == 3 && $(grep -c '：未監聽' <<<"$report") == 5 ]]
+five_control start
+report=$(five_health)
+[[ $(grep -c '服務已監聽' <<<"$report") == 5 ]]
+(
+    # 模擬 TCP 埠被其他 PID 佔用，保留其餘四個真實 socket。
+    ss() {
+        if [[ $* == *"sport = :5443"* ]]; then echo 'LISTEN 0 10 *:5443 *:* users:(("foreign",pid=9999999,fd=9))'
+        else command ss "$@"; fi
+    }
+    report=$(five_health)
+    grep -Fq 'VLESS-REALITY TCP：未找到屬於此服務的監聽' <<<"$report"
+    [[ $(grep -c '服務已監聽' <<<"$report") == 4 && $report != *foreign* ]]
+)
+echo 'Deployment health: TLS, auth challenges, authenticated content, five sockets, stopped/start and stale IPv6 passed'

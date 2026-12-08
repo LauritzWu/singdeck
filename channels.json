@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "stable": {
-    "label": "v1.6.2",
-    "revision": "debeea42aad0df7ad557564e2669cb12a3ecbfad",
-    "sha256": "14c0cb647524c0b31c6c0c743d41e452358954bd9bb7f8b2a48d4a42276caa24"
+    "label": "v1.6.3",
+    "revision": "53c7fdca304ab4517f8abac991e6f821c0aa189d",
+    "sha256": "a381c0e9a5a552d8da32d9ed7aee441cbabce8fa43c98d3057fa50c723a0d9ab"
   },
   "ui": {
     "label": "ui/compact-terminal",

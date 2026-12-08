@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "stable": {
+    "label": "v1.5.4",
+    "revision": "cbf80c024a90a4df2bf0de7c20b273e9feb0a298",
+    "sha256": "b350f6f2f3cec10fc5555b0d85929b5b4d989e121ebda918f10ef6ebf25befaf"
+  },
+  "ui": {
+    "label": "ui/compact-terminal",
+    "revision": "736224839a1e95fd04273ce0af6e3979ce6c31c9",
+    "sha256": "af34b10bce89d9c0f849884a14333bf5127a56c7647f04fdcd31d048cf5e8ca3"
+  }
+}

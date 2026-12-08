@@ -203,3 +203,65 @@ five_share --publish >"$test_dir/refreshed"
 grep -Fq "https://$domain:8443$yaml_url" "$test_dir/refreshed"
 auth_checks "$secondary"
 echo 'Authenticated Mihomo profile passed actual client parsing, port/address refresh and rollback'
+
+# 逐一走實際輪替入口；每次都從同一個 HTTPS 網址重抓已發布的檔案。
+rotate() (
+    scratch=$(mktemp -d "$test_dir/rotate.XXXXXX")
+    trap cleanup EXIT
+    rotate_five_credentials "$1"
+)
+
+active_hashes() { sha256sum "$test_dir/node/config.json" "$test_dir/node/profiles/"* "$profiles/five/"*; }
+before=$(active_hashes)
+rotate uuid <<< '' >"$test_dir/cancel" 2>&1
+[[ $(active_hashes) == "$before" ]]
+[[ $(sed -n 's/^  · //p' "$test_dir/cancel" | paste -sd '|') == 'VLESS-REALITY|VMess WS|TUIC' ]]
+grep -Fq '確認輪替？' "$test_dir/cancel"
+for scope in uuid hy2 tuic anytls all; do
+    previous=$(mktemp -d "$test_dir/previous.XXXXXX")
+    cp -a "$test_dir/node/config.json" "$test_dir/node/profiles" "$previous/"
+    rotate "$scope" <<< Y >"$test_dir/rotation.log" 2>&1
+    python3 tests/check-rotated-profiles.py "$previous" "$test_dir/node" "$scope"
+    for label in "${kinds[@]}" all; do
+        for ext in json sub; do
+            request "$secondary" "$prefix/$label.$ext" -f -u "lax:$password" | cmp - "$test_dir/node/profiles/$label.$ext"
+        done
+    done
+    verify_yaml
+    [[ ! -e $test_dir/node/credential-rotation.pending ]]
+done
+before=$(active_hashes)
+for failure in restart yaml after-exchange; do
+    if (
+        case "$failure" in
+            restart)
+                cp "$test_dir/node/config.json" "$test_dir/original-server"
+                restart_managed() { cmp -s "$test_dir/original-server" "$test_dir/node/config.json"; } ;;
+            yaml) render_mihomo() { return 1; } ;;
+            after-exchange)
+                # 第一次提交失敗，讓回復程序正常完成其提交點。
+                eval "$(declare -f close_rotation | sed '1s/close_rotation/finish_original/')"
+                close_rotation() {
+                    if [[ -e $test_dir/commit-failed ]]; then finish_original "$@"
+                    else touch "$test_dir/commit-failed"; return 1; fi
+                } ;;
+        esac
+        rotate all <<< Y
+    ) >"$test_dir/rollback-rotation.log" 2>&1; then exit 1; fi
+    grep -Fq '已回退到輪替前' "$test_dir/rollback-rotation.log"
+    [[ $(active_hashes) == "$before" && ! -e $test_dir/node/credential-rotation.pending ]]
+    verify_yaml
+done
+# SIGKILL 無法執行 EXIT trap；下一次持鎖操作仍要能用持久化記錄修復兩邊。
+if (
+    close_rotation() { kill -KILL "$BASHPID"; }
+    rotate all <<< Y
+) >"$test_dir/interrupted.log" 2>&1; then exit 1; fi
+pending="$test_dir/node/credential-rotation.pending"
+[[ -d $pending && $(active_hashes) != "$before" ]]
+if (restart_managed() { return 1; }; recover_rotation "$pending"); then exit 1; fi
+[[ -s $pending/paths ]]
+recover_rotation "$pending"
+[[ $(active_hashes) == "$before" && ! -e $pending ]]
+verify_yaml
+echo 'Credential scopes, HTTPS refresh and rollback before/after publication passed'

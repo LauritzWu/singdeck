@@ -220,6 +220,18 @@ if (five_share --publish) >/dev/null 2>&1; then
     exit 1
 fi
 
+# 自簽部署沒有公開訂閱，輪替後舊連結失效，公鑰固定保持一致。
+(
+    profiles="$test_dir/unpublished"
+    scratch=$(mktemp -d "$test_dir/rotated.XXXXXX")
+    previous=$(mktemp -d "$test_dir/previous.XXXXXX")
+    cp -a "$dir/config.json" "$dir/profiles" "$previous/"
+    rotate_five_credentials all <<< Y
+    python3 "$root/tests/check-rotated-profiles.py" "$previous" "$dir" all
+    [[ ! -e $profiles ]]
+    jq -e --arg pin "$pin" 'all(.outbounds[] | select(.type=="tuic" or .type=="hysteria2" or .type=="anytls");
+        .tls.certificate_public_key_sha256 == [$pin])' "$dir/profiles/all.json" >/dev/null
+)
 # 透過真正的終端執行選項 1 的處理函式，檢查每個連結緊接其 QR 輸入。
 (
     export root test_dir scratch JC_MENU_ACTIVE=1 NO_COLOR=1

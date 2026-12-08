@@ -220,6 +220,29 @@ if (five_share --publish) >/dev/null 2>&1; then
     exit 1
 fi
 
+# 透過真正的終端執行選項 1 的處理函式，檢查每個連結緊接其 QR 輸入。
+(
+    export root test_dir scratch JC_MENU_ACTIVE=1 NO_COLOR=1
+    {
+        printf '%s\n' 'set -euo pipefail' 'source <(sed "/^command_name=/,\$d" "$root/manager.sh")'
+        declare -f cfg private_profile_dir put
+        cat <<'MENU'
+five=$fixture
+qrencode() { local data; data=$(cat); printf 'QR %s\n' "$data"; }
+source "$root/lib/ui.sh"
+jc_ui_theme menu
+[[ -t 0 && -t 1 ]]
+five_share
+MENU
+    } >"$test_dir/menu-share.sh"
+    for fixture in "$five" "five-$ipv4"; do
+        export fixture
+        printf '0\n' | command timeout 15 script -qec 'bash "$test_dir/menu-share.sh"' /dev/null >"$test_dir/menu-share.out"
+        tr -d '\r' <"$test_dir/menu-share.out" | awk '/^QR / { if (substr($0,4) != prev) exit 1; print prev } {prev=$0}' >"$test_dir/qr-links"
+        cmp "$test_dir/$fixture/profiles/links.txt" "$test_dir/qr-links"
+        if grep -Fq '選擇節點 [Enter 返回]' "$test_dir/menu-share.out"; then exit 1; fi
+    done
+)
 show_qr() { printf 'QR %s\n' "$1"; }
 (
     jc_ui_theme menu

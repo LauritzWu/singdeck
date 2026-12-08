@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-7153d428b9cbb43188b61059be5e582d6affae677e6f57df8844ad79e2fc97f9  manager.sh
+4f448b9bdd5387dd02dea0fba35732e58c7997b6f0bb679a75c4715b32b73840  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
 931afda4555757b2338181005c1eb7542e53b6e9e2f3821fffd1aac341e871c6  lib/launcher.sh

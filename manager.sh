@@ -1160,7 +1160,7 @@ five_share() {
     dir="$(dirname -- "$(cfg "$five")")/profiles"
     local i=0 link label ext handshake fixed=false
     local picker=false links=()
-    if [[ ${JC_MENU_ACTIVE:-} == 1 && -t 0 && -t 1 ]]; then picker=true; fi
+    if [[ ${1:-} == --publish && ${JC_MENU_ACTIVE:-} == 1 && -t 0 && -t 1 ]]; then picker=true; fi
     local published=()
     local aliases=() encoded_aliases=()
     set_node_aliases
@@ -1183,18 +1183,14 @@ five_share() {
             printf '建議透過 SSH 下載並匯入 %s/all.json；HY2、TUIC 與 AnyTLS 已固定伺服器公鑰。\n' "$dir"
             echo 'VLESS、VMess 可直接匯入連結。若使用其他三項的 QR Code，請在客戶端設定伺服器憑證。'
         fi
-        if $picker; then
-            share_picker '' "${links[@]}"
-        else
-            printf '五協議節點連結與二維碼（含憑據）\n'
-            for link in "${links[@]}"; do
-                printf '\n[%s]\n' "${aliases[i]}"
-                show_qr "$link"
-                i=$((i+1))
-            done
-            printf '\n全部節點連結（每行一個）\n'
-            for link in "${links[@]}"; do print_link "$link"; done
-        fi
+        printf '五協議節點連結與二維碼（含憑據）\n'
+        for link in "${links[@]}"; do
+            printf '\n[%s]\n' "${aliases[i]}"
+            show_qr "$link"
+            i=$((i+1))
+        done
+        printf '\n全部節點連結（每行一個）\n'
+        for link in "${links[@]}"; do print_link "$link"; done
         printf '\n本地 sing-box 配置（透過 SSH 下載）\n'
         for i in "${!kinds[@]}"; do
             printf '  %-25s %s/%s.json\n' "${aliases[i]}" "$dir" "${kinds[i]}"
@@ -1285,10 +1281,8 @@ CADDY
         fi
     fi
     if $picker; then
-        local base=''
-        if [[ ${1:-} == --publish ]]; then base="$url$prefix"; fi
         mapfile -t links <"$dir/links.txt"
-        share_picker "$base" "${links[@]}"
+        share_picker "$url$prefix" "${links[@]}"
     fi
 }
 

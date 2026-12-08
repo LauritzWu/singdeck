@@ -47,6 +47,11 @@ git archive v1.5.3 bootstrap.sh manager.sh client-template.json lib |
     docker exec -i "$box" bash -ec 'mkdir /tmp/previous && tar -x -C /tmp/previous'
 git rev-parse 'v1.5.3^{commit}' | docker exec -i "$box" tee /tmp/previous/revision >/dev/null
 
+# 安裝含新選單的候選程式，讓 Release 與 UI 更新都從 sd 的正常入口進入。
+git archive HEAD bootstrap.sh manager.sh client-template.json lib |
+    docker exec -i "$box" bash -ec 'mkdir /tmp/candidate && tar -x -C /tmp/candidate'
+git rev-parse HEAD | docker exec -i "$box" tee /tmp/candidate/revision >/dev/null
+
 docker exec -i "$box" bash -se <<'GUEST'
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -98,4 +103,53 @@ sd --rollback
 [[ $(active) == "$old" ]]
 sd --check
 echo 'IPv6-only client: README install, APT packages, rollback download and launcher update passed'
+
+source /tmp/candidate/lib/launcher.sh
+# 即使頻道剛好與候選提交相同，也實際演練下載與切換。
+printf '\n# CI 本機基準版本\n' >>/tmp/candidate/bootstrap.sh
+jc_install_launcher /tmp/candidate false
+candidate=$(active)
+curl -fsSL --max-time 25 https://raw.githubusercontent.com/LauritzWu/singdeck/update-index/channels.json >/tmp/channels.json
+export NO_COLOR=1
+for choice in 1 3; do
+    export choice
+    expect <<'EXPECT'
+set timeout 180
+spawn sd
+expect {
+    -re {\n 0  [^\r\n]+\r?\n} { send "7\r" }
+    timeout { exit 124 }
+    eof { exit 1 }
+}
+expect {
+    -re {\n 7  [^\r\n]+SingDeck[^\r\n]*\r?\n} { send "7\r" }
+    timeout { exit 124 }
+    eof { exit 1 }
+}
+expect {
+    -exact "ui/compact-terminal" { send "$env(choice)\r" }
+    timeout { exit 124 }
+    eof { exit 1 }
+}
+expect {
+    -exact {[Y/N]} { send "y\r" }
+    timeout { exit 124 }
+    eof { exit 1 }
+}
+expect {
+    eof { exit [lindex [wait] 3] }
+    timeout { exit 124 }
+}
+EXPECT
+    channel=stable
+    if [[ $choice == 3 ]]; then channel=ui; fi
+    expected=$(jq -er --arg c "$channel" '.[$c] | .revision+"-"+.sha256' /tmp/channels.json)
+    [[ $(active) == "$expected" ]]
+    sd --check
+    sd --rollback
+    [[ $(active) == "$candidate" ]]
+    sd --check
+done
+[[ $(cat "$root/update-channel") == ui ]]
+echo 'IPv6-only sd menu: stable and UI downloads, channel persistence and both rollbacks passed'
 GUEST

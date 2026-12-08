@@ -71,7 +71,7 @@ duo() {
 five_service=$(bash "$dir/manager.sh" five-service)
 
 pause_menu() {
-    read -r -p '按Enter返回選單：' </dev/tty || true
+    read -r -p '按 Enter 返回選單：' </dev/tty || true
 }
 
 choose_preset_name() {
@@ -246,7 +246,7 @@ quick_install() {
             4)
                 read -r -p 'REALITY 目標域名（0 返回）：' reality_target </dev/tty || return 1
                 [[ $reality_target != 0 ]] || return 0
-                read -r -p "REALITY SNI（Enter使用 $reality_target，0 返回）：" reality_sni </dev/tty || return 1
+                read -r -p "REALITY SNI（Enter 使用 $reality_target，0 返回）：" reality_sni </dev/tty || return 1
                 [[ $reality_sni != 0 ]] || return 0
                 duo reality-probe "$reality_target" "${reality_sni:-$reality_target}" ||
                     { echo '目標未透過 TLS 1.3 和 HTTP/2 檢查。'; return 1; }
@@ -279,7 +279,7 @@ quick_install() {
             *) echo '無效選項。'; return 1 ;;
         esac
         if [[ $port_mode == 2 ]]; then
-            echo '每項Enter自動選擇 10000–65535 內的可用埠，輸入 0 返回。'
+            echo '每項 Enter 自動選擇 10000–65535 內的可用埠，輸入 0 返回。'
         fi
     fi
     duo validate-install "$domain" "$ip" || return 1
@@ -295,7 +295,7 @@ quick_install() {
                     if [[ " ${protocol_ports[*]} " != *" $port "* ]]; then break; fi
                     echo '這個埠已填寫，請換一個。'
                 else
-                    echo '請輸入 1–65535，或按Enter自動選擇。'
+                    echo '請輸入 1–65535，或按 Enter 自動選擇。'
                 fi
             done
         fi
@@ -828,7 +828,7 @@ home_banner() {
 SHEPHERD
         printf '%s' "$reset"
     fi
-    heading '執行概況'
+    home_section '運行概況' "$width"
     home_overview
 }
 

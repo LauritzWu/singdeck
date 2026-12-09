@@ -72,7 +72,7 @@ site_curl() {
 }
 find_cert() {
     local matches=() item
-    for item in /var/lib/caddy/.local/share/caddy/certificates/*/"$1"/"$1".crt; do
+    for item in "${2:-/var/lib/caddy/.local/share/caddy/certificates}"/*/"$1"/"$1".crt; do
         [[ -f $item && -f ${item%.crt}.key ]] && matches+=("$item")
     done
     (( ${#matches[@]} == 1 )) || fail '需要恰好一組 Caddy 憑證和私鑰'
@@ -408,9 +408,15 @@ rotation_staging='' rotation_pending=''
 address_backup='' address_paths=()
 site_backup=''
 site_bind_migration=false
+domain_pending=''
 publish_stage='' publish_inode=''
 cleanup() {
     local code=$? name recovered=true
+    if (( code != 0 )) && [[ -n $domain_pending && -d $domain_pending ]]; then
+        recover_domain "$domain_pending" || printf '域名遷移回退未完成，私有備份：%s\n' "$domain_pending" >&2
+        # 遷移日誌負責網站和規則，避免再次執行共用回退。
+        site_backup=''; fw_pending=()
+    fi
     if [[ -n $rotation_staging ]]; then rm -rf -- "$rotation_staging"; fi
     if [[ -n $rotation_pending ]]; then
         if [[ -d $rotation_pending ]] && ! recover_rotation "$rotation_pending"; then
@@ -771,6 +777,163 @@ set_node_aliases() {
     done
 }
 
+domain_dns_ready() {
+    local domain=$1 primary=$2 rr
+    ip -j address show scope global >"$scratch/local-addresses" || return 1
+    for rr in A AAAA; do
+        dig -r +time=4 +tries=1 +noall +comments +answer "$domain." "$rr" >"$scratch/dns-$rr" || return 1
+        grep -Eq 'status: NOERROR,' "$scratch/dns-$rr" || return 1
+    done
+    python3 - "$scratch" "$primary" <<'PY'
+import ipaddress
+import json
+import sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+known = {ipaddress.ip_address(sys.argv[2])}
+for interface in json.loads((work / "local-addresses").read_bytes()):
+    known.update(ipaddress.ip_address(item["local"]) for item in interface["addr_info"])
+answers = set()
+for rr in ("A", "AAAA"):
+    for line in (work / ("dns-" + rr)).read_text().splitlines():
+        fields = line.split()
+        if len(fields) >= 5 and fields[2:4] == ["IN", rr]:
+            answers.add(ipaddress.ip_address(fields[4]))
+print("DNS 解析：" + ", ".join(sorted(map(str, answers))))
+sys.exit(0 if answers and answers <= known else 1)
+PY
+}
+
+domain_certificate_ready() {
+    local domain=$1 cert=$2 leaf keypub served
+    # 比對 Caddy 實際提供的受信任憑證與將寫入 sing-box 的磁碟憑證及私鑰。
+    timeout 8 openssl s_client -connect 127.0.0.1:8443 -servername "$domain" \
+        -verify_hostname "$domain" -verify_return_error -showcerts </dev/null >"$scratch/peer.pem" 2>/dev/null || return 1
+    served=$(openssl x509 -in "$scratch/peer.pem" -noout -fingerprint -sha256) || return 1
+    leaf=$(openssl x509 -in "$cert" -noout -fingerprint -sha256) || return 1
+    [[ $served == "$leaf" ]] || return 1
+    leaf=$(openssl x509 -in "$cert" -pubkey -noout) || return 1
+    keypub=$(openssl pkey -in "${cert%.crt}.key" -pubout </dev/null) || return 1
+    [[ $leaf == "$keypub" ]]
+}
+
+stage_domain_profiles() {
+    local config=$1 domain=$2 cert=$3 stage=$4 dir="${1%/*}/profiles" label i
+    jq --arg d "$domain" --arg cert "$cert" --arg key "${cert%.crt}.key" '
+        .inbounds |= map(if .type=="vless" then . else
+            .tls += {enabled:true,server_name:$d,certificate_path:$cert,key_path:$key} end)
+    ' "$config" >"$stage/config.json" || return 1
+    check "$stage/config.json" || return 1
+    for label in "${kinds[@]}" all; do
+        jq --arg d "$domain" '.outbounds |= map(
+            if .type=="vmess" then .tls={enabled:true,server_name:$d} | .transport.headers.Host=$d
+            elif (.type=="hysteria2" or .type=="tuic" or .type=="anytls") then
+                .tls |= (del(.certificate_public_key_sha256,.insecure) + {enabled:true,server_name:$d})
+            else . end)' "$dir/$label.json" >"$stage/$label.json" || return 1
+        check "$stage/$label.json" || return 1
+    done
+    jq -Rres --arg d "$domain" '
+        split("\n") | map(select(length>0)) |
+        if length!=5 then error("節點連結不完整") else . end |
+        to_entries[] | .key as $i | .value |
+        if $i==0 and startswith("vless://") then .
+        elif $i==1 and startswith("vmess://") then
+            "vmess://" + (ltrimstr("vmess://") | @base64d | fromjson |
+                . + {tls:"tls",sni:$d,host:$d} | tojson | @base64)
+        elif startswith(["vless","vmess","hysteria2","tuic","anytls"][$i]+"://") and test("[?&]sni=[^&#]+") then
+            sub("(?<sep>[?&])sni=[^&#]+"; "\(.sep)sni="+$d)
+        else error("無法轉換節點連結") end
+    ' "$dir/links.txt" >"$stage/links.txt" || return 1
+    for i in "${!kinds[@]}"; do
+        { sed -n "$((i+1))p" "$stage/links.txt" | base64 -w0 && printf '\n'; } >"$stage/${kinds[i]}.sub" || return 1
+    done
+    { base64 -w0 "$stage/links.txt" && printf '\n'; } >"$stage/all.sub"
+}
+
+recover_domain() {
+    local pending=$1 file base
+    local paths=()
+    if [[ -e $pending/switching ]]; then
+        mapfile -t paths <"$pending/paths" || return 1
+        restore_five_files "$pending" "${paths[@]}" && restart_managed "$five" || return 1
+    fi
+    if [[ -f $pending/Caddyfile ]] && ! cmp -s "$pending/Caddyfile" "$caddyfile"; then
+        put "$caddyfile" "$(stat -c %a "$pending/Caddyfile")" "$(stat -c %G "$pending/Caddyfile")" <"$pending/Caddyfile" || return 1
+        if systemctl is-active --quiet caddy; then systemctl reload caddy || return 1; fi
+    fi
+    if [[ -f $pending/caddy-inactive ]] && systemctl is-active --quiet caddy; then
+        systemctl stop caddy || return 1
+    fi
+    while IFS= read -r base; do
+        for file in "$base.pending" "$base"; do
+            [[ ! -f $file ]] || fw_remove "$file" rollback || return 1
+        done
+    done <"$pending/new-rules"
+    close_rotation "$pending" || return 1
+    echo '已回退域名遷移，自簽節點沿用原設定。' >&2
+}
+
+migrate_domain() {
+    local domain=$1 config primary stage pending backup cert label family file
+    local files=()
+    valid_domain "$domain"
+    config=$(cfg "$five")
+    local dir="${config%/*}/profiles"
+    [[ -s ${config%/*}/local-tls.crt ]] && jq -e '
+        (.inbounds|map(.type)|sort)==["anytls","hysteria2","tuic","vless","vmess"] and
+        any(.inbounds[]; .type=="vmess" and .tls.enabled!=true)' "$config" >/dev/null ||
+        fail '此操作只適用於現有的自簽五協定部署'
+    systemctl is-active --quiet "$five" || fail '請先啟動原有自簽服務'
+    primary=$(jq -er '[.outbounds[]|select(has("server_port"))|.server]|unique|select(length==1)|.[0]' "$dir/all.json") ||
+        fail '無法確認目前公網節點位址'
+    caddy_port_available 80
+    caddy_port_available 8443
+    printf '升級到 %s：保留五個埠、節點憑據與 REALITY 握手目標。\n' "$domain"
+    echo 'VMess 將改用 WS + TLS，其他三個 TLS 節點改驗證域名憑證。完成後請重新匯入客戶端設定。'
+    echo '需要時會安裝 DNS 工具與 Caddy，並啟動 Caddy。請先將域名直指 VPS，放行公網 TCP 80。'
+    jc_confirm '確認驗證域名、申請憑證並升級？' N || { echo '已取消。'; return 2; }
+    if ! command -v dig >/dev/null; then apt-get update && apt-get install -y dnsutils || fail '無法安裝 DNS 工具'; fi
+    domain_dns_ready "$domain" "$primary" || fail 'A／AAAA 記錄必須全部指向本機或既有公網節點位址'
+
+    stage="$scratch/domain"
+    mkdir -m 700 "$stage" || fail '無法建立私有暫存目錄'
+    files=("$config" "$dir/links.txt")
+    for label in "${kinds[@]}" all; do files+=("$dir/$label.json" "$dir/$label.sub"); done
+    pending="${config%/*}/domain-migration.pending"
+    backup=$(mktemp -d "${config%/*}/.domain-before.XXXXXX")
+    rotation_staging=$backup
+    printf '%s\n' "${files[@]}" >"$backup/paths"
+    local i
+    for i in "${!files[@]}"; do private_put "$backup/$i" <"${files[i]}" || fail '無法備份節點設定'; done
+    : >"$backup/new-rules"
+    if [[ $fw_mode == smart ]]; then
+        for family in 4 6; do
+            file="$fw_dir/80-tcp-$family"
+            if [[ ! -e $file && ! -e $file.pending ]]; then printf '%s\n' "$file" >>"$backup/new-rules"; fi
+        done
+    fi
+    if ! systemctl is-active --quiet caddy; then touch "$backup/caddy-inactive"; fi
+    domain_pending=$pending
+    mv -T -- "$backup" "$pending" || fail '無法建立遷移記錄'
+    rotation_staging=''
+    if ! command -v caddy >/dev/null; then apt-get update && apt-get install -y caddy || fail '無法安裝 Caddy'; fi
+    cp -p -- "$caddyfile" "$pending/Caddyfile.tmp" && mv -T -- "$pending/Caddyfile.tmp" "$pending/Caddyfile" || fail '無法備份 Caddy 設定'
+    if ! systemctl is-active --quiet caddy; then systemctl start caddy || fail 'Caddy 啟動失敗'; fi
+    site "$domain"
+    grep -qxF "$domain:8443 {" "$caddyfile" || fail '未找到可供發布固定訂閱的域名站點'
+    preflight "$domain"
+    domain_certificate_ready "$domain" "$cert" || fail '憑證鏈、域名、磁碟憑證或私鑰驗證失敗'
+    stage_domain_profiles "$config" "$domain" "$cert" "$stage" || fail '候選設定或連結未通過驗證'
+    touch "$pending/switching" || fail '無法記錄切換狀態'
+    for file in "${files[@]}"; do private_put "$file" <"$stage/${file##*/}" || fail '套用域名設定失敗'; done
+    restart_managed "$five" || fail '五協定重啟或監聽驗證失敗'
+    fw_commit || fail '無法保存簽證防火牆規則'
+    close_rotation "$pending" || fail '無法提交域名遷移'
+    domain_pending=''; site_backup=''
+    echo '域名升級完成，五個節點埠已確認監聽。請刷新客戶端設定。'
+}
+
 five_deploy() {
     local domain=$1 host=$2 ports_text=$3 user=$4 cert private public short ws hp tp ap i port flag rows label
     local reality_target=${5:-} reality_name=$1 handshake_host=127.0.0.1 handshake_port=8443
@@ -1042,7 +1205,7 @@ except (OSError, ValueError, KeyError, TypeError, IndexError):
 PY
 }
 
-# 在同一檔案系統重新命名作為提交點；即使清理備份時中斷也不會誤回退。
+# 在同一檔案系統重新命名作為提交點，即使清理備份時中斷也不會誤回退。
 close_rotation() {
     local pending=$1
     local retired
@@ -1868,6 +2031,7 @@ SingDeck
   five-share [--publish [--fixed]|--v2rayn]
   five-port PROTOCOL PORT
   five-rotate uuid|hy2|tuic|anytls|all
+  five-domain DOMAIN
   five-control start|restart|stop
   five-certificate
   five-check
@@ -1920,8 +2084,12 @@ pending="$(dirname -- "$(cfg "$five")")/credential-rotation.pending"
 if [[ -d $pending ]]; then
     recover_rotation "$pending" || fail "上次輪替回退未完成，私有備份位於 $pending"
 fi
+pending="$(dirname -- "$(cfg "$five")")/domain-migration.pending"
+if [[ -d $pending ]]; then
+    recover_domain "$pending" || fail "上次域名遷移回退未完成，私有備份位於 $pending"
+fi
 case "$command_name" in
-    site|five|five-port|uninstall|firewall-cleanup) fw_recover ;;
+    site|five|five-domain|five-port|uninstall|firewall-cleanup) fw_recover ;;
     five-share) if [[ ${1:-} == --publish ]]; then fw_recover; fi ;;
 esac
 case "$command_name" in
@@ -1959,6 +2127,9 @@ case "$command_name" in
             fail '用法 five-share [--publish [--fixed]|--v2rayn]'
         five_share "$@";;
     five-dual) [[ $# == 1 ]] || fail '用法 five-dual OTHER_FAMILY_IP'; enable_dual_profiles "$1";;
+    five-domain)
+        [[ $# == 1 ]] || fail '用法 five-domain DOMAIN'
+        migrate_domain "$1";;
     five-address) [[ $# == 1 ]] || fail '用法 five-address IP|--ipv4|--ipv6'; change_five_address "$1";;
     five-port) [[ $# == 2 ]] || fail '用法 five-port PROTOCOL PORT'; change_five_port "$@";;
     five-rotate) [[ $# == 1 ]] || fail '用法 five-rotate uuid|hy2|tuic|anytls|all'; rotate_five_credentials "$1";;

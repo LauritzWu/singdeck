@@ -60,6 +60,24 @@ units="$test_dir/units"
 mkdir "$units"
 cfg() { printf '%s/node/config.json' "$test_dir"; }
 preflight() { cert="$CURL_CA_BUNDLE"; }
+if [[ ${1:-} == --migrate ]]; then
+    # 預建測試 CA，目標網域必須等到嚮導掛上站點後才可簽發。
+    cat >"$caddyfile" <<'CADDY'
+{
+    auto_https disable_redirects
+    skip_install_trust
+    admin 127.0.0.1:2019
+}
+:80 {
+    respond "ready"
+}
+ca-init.localhost:9443 {
+    bind 127.0.0.1
+    tls internal
+    respond "fixture CA"
+}
+CADDY
+fi
 core=$(command -v sing-box)
 check() { jq -e 'type == "object"' "$1" >/dev/null; }
 show_qr() { print_link "$1"; }
@@ -89,7 +107,13 @@ systemctl() {
 export XDG_CONFIG_HOME="$test_dir/settings"
 mkdir -p "$XDG_CONFIG_HOME/jc"
 printf '%s\n' '測試: "A" #1' >"$XDG_CONFIG_HOME/jc/region"
-(five_deploy "$domain" 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61) >/dev/null
+if [[ ${1:-} == --migrate ]]; then
+    (dpkg-query() { :; }; reality_target_ready() { :; }
+     five_deploy - 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61 \
+        www.example.org ws.example.org,hy.example.org,tuic.example.org,any.example.org) >/dev/null
+else
+    (five_deploy "$domain" 1.1.1.1 4443,20002,20003,20004,20005 74b37110-8fe0-49da-b684-c5399f908e61) >/dev/null
+fi
 # The fixture runs as root. An extracted Caddy package has no installed
 # service account, so its published files use group root in this case.
 if ! getent group caddy >/dev/null; then
@@ -109,6 +133,10 @@ request() {
 
 caddy run --config "$caddyfile" --adapter caddyfile >"$test_dir/caddy.log" 2>&1 &
 server_pid=$!
+if [[ ${1:-} == --migrate ]]; then
+    source tests/domain-migration.sh
+    exit
+fi
 for ((attempt=0; attempt<40; attempt++)); do
     if request "$loopback" / -f >/dev/null 2>&1; then break; fi
     kill -0 "$server_pid"

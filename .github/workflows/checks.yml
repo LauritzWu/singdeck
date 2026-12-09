@@ -57,6 +57,7 @@ jobs:
             caddy_path="$package_dir/usr/bin/caddy"
           fi
           sudo unshare --net env PATH="$mihomo_dir:$(dirname "$caddy_path"):$PATH" bash tests/fixed-subscription-caddy.sh
+          sudo unshare --net env PATH="$mihomo_dir:$(dirname "$caddy_path"):$PATH" bash tests/fixed-subscription-caddy.sh --migrate
       - name: Simulate package update and rollback
         run: bash tests/upgrade.sh
       - name: Check IPv4 and IPv6 node generation

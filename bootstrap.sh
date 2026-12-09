@@ -49,7 +49,7 @@ if ! $installed; then
     printf '%s\n' "$revision" >"$dir/revision"
 fi
 (cd "$dir" && sha256sum --status --strict -c <<'SHA256'
-72636d0646482317f5e8281d8a05e02154bff54ad84b480262a6030a819382a5  manager.sh
+0cf03e26d7308cd9f95130959f8e332df8860524cedfd848bb31dd8ceade87af  manager.sh
 d96d8e1440c7b53ef47625820c77fe58c95a4ff0cef1f989d68c53ff099a7d7b  client-template.json
 ffa7c81ee975ffa48710f7ebc727162dc8d1885e1dede5fbc3b8926301b417be  lib/firewall.sh
 be1ef357a808c5f4490c82f2292501528fcd7e23cccc82169453638de2c58645  lib/launcher.sh
@@ -412,6 +412,22 @@ address_menu() {
     duo five-address "$address" || true
 }
 
+self_signed_deployment() {
+    [[ -s /etc/$five_service/local-tls.crt ]] &&
+        jq -e 'any(.inbounds[]; .type=="vmess" and .tls.enabled!=true)' "/etc/$five_service/config.json" >/dev/null 2>&1
+}
+
+domain_wizard() {
+    local domain
+    heading '自簽部署升級為自有域名'
+    read -r -p '輸入直指本機的域名（Enter 返回）：' domain </dev/tty || return
+    [[ -n $domain && $domain != 0 ]] || return 0
+    if duo five-domain "$domain"; then
+        if jc_confirm '現在發布固定 HTTPS 與 Mihomo 訂閱（TCP 8443）？' N </dev/tty; then
+            duo five-share --publish --fixed || echo '節點已升級，可在「客戶端與訂閱 → 6」重試發布。'
+        fi
+    fi
+}
 client_menu() {
     local selection
     while true; do
@@ -420,7 +436,7 @@ client_menu() {
         option 2 '釋出五協議單節點及聚合訂閱'
         option 3 '檢視五協議客戶端驗收步驟'
         option 4 '重新整理節點地址（IPv4 / IPv6）'
-        if [[ -s /etc/$five_service/local-tls.crt ]]; then
+        if self_signed_deployment; then
             option 5 'v2rayN 相容連結與二維碼（自籤模式）'
         elif [[ -s /etc/$five_service/config.json ]]; then
             option 6 '啟用固定 HTTPS 訂閱入口（含 Mihomo YAML，TCP 8443）'
@@ -766,6 +782,7 @@ service_menu() {
         option 4 '重啟五協議服務'
         option 5 '停止五協議服務'
         option 6 '輪替節點憑據'
+        if self_signed_deployment; then option 7 '自簽部署升級為自有域名'; fi
         choose
         case "$selection" in
             0) return ;;
@@ -802,6 +819,7 @@ service_menu() {
                 [[ $selection == [1-5] ]] || continue
                 duo five-rotate "${scopes[selection-1]}" || true
                 pause_menu ;;
+            7) if self_signed_deployment; then domain_wizard; else echo '僅適用於自簽部署。'; fi ;;
             4|5)
                 verb=重啟 command=restart
                 if [[ $selection == 5 ]]; then verb=停止 command=stop; fi

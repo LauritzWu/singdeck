@@ -37,7 +37,16 @@ if (test_aaaa=2606:4700::1234; migrate <<<y); then exit 1; fi
 [[ $(snapshot) == "$before" && $(cat "$test_dir/core.pid") == "$original_pid" ]]
 if (wait_for_certificate() { return 1; }; migrate <<<y); then exit 1; fi
 [[ $(snapshot) == "$before" && $(cat "$test_dir/core.pid") == "$original_pid" ]]
-if (domain_certificate_ready() { return 1; }; migrate <<<y); then exit 1; fi
+# 即使 Caddy 能透過 HTTPS，也不可套用不配對的磁碟私鑰。
+if (
+    preflight() {
+        find_cert "$1" "$XDG_DATA_HOME/caddy/certificates"
+        cp "$cert" "$scratch/unmatched.crt"
+        cp "$node/local-tls.key" "$scratch/unmatched.key"
+        cert="$scratch/unmatched.crt"
+    }
+    migrate <<<y
+); then exit 1; fi
 [[ $(snapshot) == "$before" && $(cat "$test_dir/core.pid") == "$original_pid" ]]
 
 # 確認新設定套用後失敗，連同舊服務、站點與全部客戶端檔案一起恢復。

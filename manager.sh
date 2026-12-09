@@ -129,6 +129,7 @@ reload_site() {
         release_caddy_quic "$backup" 127.0.0.1:8443 ||
             fail '無法釋放回環 HTTP/3 監聽，正在恢復原 Caddy 配置'
     fi
+    if [[ -n $domain_pending ]]; then touch "$domain_pending/site-changing" || fail '無法記錄 Caddy 切換狀態'; fi
     put "$caddyfile" 644 root <"$candidate"
     systemctl reload caddy || fail 'Caddy 過載失敗，正在恢復原配置'
 }
@@ -858,9 +859,12 @@ recover_domain() {
         mapfile -t paths <"$pending/paths" || return 1
         restore_five_files "$pending" "${paths[@]}" && restart_managed "$five" || return 1
     fi
-    if [[ -f $pending/Caddyfile ]] && ! cmp -s "$pending/Caddyfile" "$caddyfile"; then
+    if [[ -f $pending/site-changing ]]; then
         put "$caddyfile" "$(stat -c %a "$pending/Caddyfile")" "$(stat -c %G "$pending/Caddyfile")" <"$pending/Caddyfile" || return 1
         if systemctl is-active --quiet caddy; then systemctl reload caddy || return 1; fi
+    fi
+    if [[ -f $pending/installed-caddy ]] && systemctl is-enabled --quiet caddy; then
+        systemctl disable caddy || return 1
     fi
     if [[ -f $pending/caddy-inactive ]] && systemctl is-active --quiet caddy; then
         systemctl stop caddy || return 1
@@ -917,7 +921,10 @@ migrate_domain() {
     domain_pending=$pending
     mv -T -- "$backup" "$pending" || fail '無法建立遷移記錄'
     rotation_staging=''
-    if ! command -v caddy >/dev/null; then apt-get update && apt-get install -y caddy || fail '無法安裝 Caddy'; fi
+    if ! command -v caddy >/dev/null; then
+        touch "$pending/installed-caddy" || fail '無法記錄套件安裝狀態'
+        apt-get update && apt-get install -y caddy || fail '無法安裝 Caddy'
+    fi
     cp -p -- "$caddyfile" "$pending/Caddyfile.tmp" && mv -T -- "$pending/Caddyfile.tmp" "$pending/Caddyfile" || fail '無法備份 Caddy 設定'
     if ! systemctl is-active --quiet caddy; then systemctl start caddy || fail 'Caddy 啟動失敗'; fi
     site "$domain"

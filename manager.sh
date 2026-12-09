@@ -412,8 +412,8 @@ domain_pending=''
 publish_stage='' publish_inode=''
 cleanup() {
     local code=$? name recovered=true
-    if (( code != 0 )) && [[ -n $domain_pending && -d $domain_pending ]]; then
-        recover_domain "$domain_pending" || printf '域名遷移回退未完成，私有備份：%s\n' "$domain_pending" >&2
+    if (( code != 0 )) && [[ -n $domain_pending ]]; then
+        [[ ! -d $domain_pending ]] || recover_domain "$domain_pending" || printf '域名遷移回退未完成，私有備份：%s\n' "$domain_pending" >&2
         # 遷移日誌負責網站和規則，避免再次執行共用回退。
         site_backup=''; fw_pending=()
     fi
@@ -793,7 +793,7 @@ from pathlib import Path
 work = Path(sys.argv[1])
 known = {ipaddress.ip_address(sys.argv[2])}
 for interface in json.loads((work / "local-addresses").read_bytes()):
-    known.update(ipaddress.ip_address(item["local"]) for item in interface["addr_info"])
+    known.update(ipaddress.ip_address(item["local"]) for item in interface.get("addr_info", []) if item.get("local"))
 answers = set()
 for rr in ("A", "AAAA"):
     for line in (work / ("dns-" + rr)).read_text().splitlines():
@@ -925,6 +925,7 @@ migrate_domain() {
     preflight "$domain"
     domain_certificate_ready "$domain" "$cert" || fail '憑證鏈、域名、磁碟憑證或私鑰驗證失敗'
     stage_domain_profiles "$config" "$domain" "$cert" "$stage" || fail '候選設定或連結未通過驗證'
+    domain_dns_ready "$domain" "$primary" || fail '簽發期間 DNS 記錄已變更，已取消切換'
     touch "$pending/switching" || fail '無法記錄切換狀態'
     for file in "${files[@]}"; do private_put "$file" <"$stage/${file##*/}" || fail '套用域名設定失敗'; done
     restart_managed "$five" || fail '五協定重啟或監聽驗證失敗'
